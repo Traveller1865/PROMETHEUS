@@ -31,6 +31,11 @@ SAFE_ENV = {"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8", "PYTHONDO
             "PYTHONHASHSEED": "0"}
 
 
+LOOPBACK_UP = ("import fcntl,socket,struct;s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);"
+               "f=struct.unpack('16sH22x',fcntl.ioctl(s,0x8913,struct.pack('16sH22x',b'lo',0)))[1];"
+               "fcntl.ioctl(s,0x8914,struct.pack('16sH22x',b'lo',f|1))")
+
+
 class SandboxResult(BaseModel):
     exit_code: int
     stdout: str
@@ -57,16 +62,17 @@ class Sandbox(ABC):
         self.policy = policy
         self.tracker = tracker  # Governor (track/untrack) for emergency kill
 
-    def _limits(self):
+    def _limits(self, timeout: int | None = None):
         mem = self.policy.max_memory_mb * 1024 * 1024
-        cpu = self.policy.exec_timeout_seconds + 1
+        cpu = max(timeout or 0, self.policy.exec_timeout_seconds) + 1  # CPU limit follows the wall-clock limit
 
         def apply():
             os.setsid()
-            resource.setrlimit(resource.RLIMIT_AS, (mem, mem))
-            resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu))
-            resource.setrlimit(resource.RLIMIT_FSIZE, (50 * 1024 * 1024, 50 * 1024 * 1024))
-            resource.setrlimit(resource.RLIMIT_NOFILE, (256, 256))
+            for res, val in ((resource.RLIMIT_AS, mem), (resource.RLIMIT_CPU, cpu),
+                             (resource.RLIMIT_FSIZE, 50 * 1024 * 1024), (resource.RLIMIT_NOFILE, 256)):
+                hard = resource.getrlimit(res)[1]  # never above an inherited limit (nested sandboxes)
+                val = val if hard == resource.RLIM_INFINITY else min(val, hard)
+                resource.setrlimit(res, (val, val))
         return apply
 
     def _spawn(self, argv: list[str], cwd: Path, timeout: int, env: dict[str, str] | None = None,
@@ -74,7 +80,7 @@ class Sandbox(ABC):
         start = time.monotonic()
         proc = subprocess.Popen(argv, cwd=str(cwd), env=env or dict(SAFE_ENV), stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                preexec_fn=self._limits() if preexec else None,
+                                preexec_fn=self._limits(timeout) if preexec else None,
                                 start_new_session=not preexec)
         if self.tracker:
             self.tracker.track(proc)
@@ -157,18 +163,27 @@ class NamespaceSandbox(Sandbox):
         timeout = timeout or self.policy.exec_timeout_seconds
         q = shlex.quote
         ws = workspace.resolve()
-        lines = ["set -e", "mount -t tmpfs tmpfs /mnt", "mkdir -p /mnt/ws", f"mount --bind {q(str(ws))} /mnt/ws",
+        # Order matters. The workspace is opened as fd 3 FIRST; then the project is made read-only and data/home
+        # dirs are hidden; then /mnt is covered and the workspace is bound from the fd (not re-resolved by path,
+        # hence --no-canonicalize). Hiding before binding means no hide target can ever land inside the bound
+        # workspace, which matters for nested sandboxes (e.g. regression tests run inside the sandbox).
+        lines = ["set -e", f"exec 3< {q(str(ws))}",
                  f"mount --bind {q(str(self.project_root))} {q(str(self.project_root))}",
                  f"mount -o remount,bind,ro {q(str(self.project_root))}"]
         for h in self.hidden:
-            if h.exists():  # workspace is already bound at /mnt/ws, so hiding its parent is safe
+            if h.exists():
                 lines.append(f"mount -t tmpfs -o size=1m tmpfs {q(str(h))} 2>/dev/null || true")
         for t in self._hide_targets():
             if t.is_dir():
                 lines.append(f"mount -t tmpfs -o size=16m tmpfs {q(str(t))} 2>/dev/null || true")
             else:
                 lines.append(f"mount --bind /dev/null {q(str(t))} 2>/dev/null || true")
-        lines += ["mount -o remount,bind,ro /", "cd /mnt/ws", 'exec "$@"']
+        lines += ["mount -t tmpfs tmpfs /mnt", "mkdir -p /mnt/ws",
+                  "mount --no-canonicalize --bind /proc/self/fd/3 /mnt/ws", "exec 3<&-"]
+        # Loopback only, inside this private network namespace (no route to any other host): lets sandboxed
+        # code and tests talk to servers they start themselves. Best-effort.
+        lines += [f"{q(sys.executable)} -I -c {q(LOOPBACK_UP)} 2>/dev/null || true",
+                  "mount -o remount,bind,ro /", "cd /mnt/ws", 'exec "$@"']
         argv = ["unshare", "-rnm", "--propagation", "private", "/bin/sh", "-c", "\n".join(lines), "sandbox",
                 sys.executable, "-I", "-B", script, *args]
         env = dict(SAFE_ENV, HOME="/mnt/ws")

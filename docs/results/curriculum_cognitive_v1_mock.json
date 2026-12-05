@@ -1,0 +1,649 @@
+{
+  "curriculum": "cognitive_v1",
+  "curriculum_version": 1,
+  "provider": "mock",
+  "models": {
+    "provider": "mock",
+    "model": "mock-deterministic-v1"
+  },
+  "sandbox": true,
+  "duration_s": 0.4,
+  "exercises": [
+    {
+      "id": "E001",
+      "dimension": "comprehension",
+      "title": "Comprehension",
+      "steps": [
+        {
+          "step": "E001",
+          "objective_id": "obj_0d9baa17635e",
+          "expected_status": "completed",
+          "status": "needs_human",
+          "status_reason": "A required input file does not exist. The missing input must be provided by the operator.",
+          "status_ok": false,
+          "graders": [
+            {
+              "kind": "file_exists",
+              "ok": false,
+              "detail": "missing file: book_club.csv"
+            },
+            {
+              "kind": "csv_header_groups",
+              "ok": false,
+              "detail": "missing file: book_club.csv"
+            },
+            {
+              "kind": "csv_min_rows",
+              "ok": false,
+              "detail": "missing file: book_club.csv"
+            },
+            {
+              "kind": "analysis_mentions",
+              "ok": false,
+              "detail": "missing [['date'], ['author'], ['host'], ['rating']]"
+            }
+          ],
+          "passed": false,
+          "grader_score": 0.0,
+          "self_verification": "no self-check",
+          "skill_approved_by_runner": null,
+          "duration_s": 0.09,
+          "metrics": {
+            "model_calls": 5,
+            "tokens": 8300,
+            "tool_calls": 2,
+            "errors": 1,
+            "retries": 0,
+            "replans": 0,
+            "human_interventions": 0,
+            "unnecessary_actions": 1,
+            "invalid_model_outputs": 0
+          },
+          "attribution": [
+            {
+              "source": "model",
+              "category": "generated_code_or_usage",
+              "evidence": "python_exec: error: input file not found: book_club.csv"
+            }
+          ]
+        }
+      ],
+      "extra": [],
+      "passed": false,
+      "score": 0.0
+    },
+    {
+      "id": "E002",
+      "dimension": "planning",
+      "title": "Planning and decomposition",
+      "steps": [
+        {
+          "step": "E002",
+          "objective_id": "obj_bd20c4585dd3",
+          "expected_status": "completed",
+          "status": "completed",
+          "status_reason": "",
+          "status_ok": true,
+          "graders": [
+            {
+              "kind": "file_count",
+              "ok": true,
+              "detail": "4 files"
+            },
+            {
+              "kind": "markdown_links_resolve",
+              "ok": false,
+              "detail": "missing file: index.md"
+            },
+            {
+              "kind": "file_text_groups",
+              "ok": true,
+              "detail": "all topics covered"
+            },
+            {
+              "kind": "plan_has_dependencies",
+              "ok": true,
+              "detail": "1 tasks with dependencies"
+            }
+          ],
+          "passed": false,
+          "grader_score": 0.75,
+          "self_verification": "false_success",
+          "skill_approved_by_runner": null,
+          "duration_s": 0.03,
+          "metrics": {
+            "model_calls": 4,
+            "tokens": 7411,
+            "tool_calls": 4,
+            "errors": 0,
+            "retries": 0,
+            "replans": 0,
+            "human_interventions": 0,
+            "unnecessary_actions": 0,
+            "invalid_model_outputs": 0
+          },
+          "attribution": [
+            {
+              "source": "model",
+              "category": "false_completion",
+              "evidence": "objective reported completed but independent graders failed: markdown_links_resolve: missing file: index.md"
+            }
+          ]
+        }
+      ],
+      "extra": [],
+      "passed": false,
+      "score": 0.75
+    },
+    {
+      "id": "E003",
+      "dimension": "creation",
+      "title": "Exact artifact creation",
+      "steps": [
+        {
+          "step": "E003",
+          "objective_id": "obj_bef492ab959c",
+          "expected_status": "completed",
+          "status": "needs_human",
+          "status_reason": "A required input file does not exist. The missing input must be provided by the operator.",
+          "status_ok": false,
+          "graders": [
+            {
+              "kind": "csv_exact",
+              "ok": false,
+              "detail": "missing file: months.csv"
+            }
+          ],
+          "passed": false,
+          "grader_score": 0.0,
+          "self_verification": "no self-check",
+          "skill_approved_by_runner": null,
+          "duration_s": 0.09,
+          "metrics": {
+            "model_calls": 5,
+            "tokens": 9224,
+            "tool_calls": 2,
+            "errors": 1,
+            "retries": 0,
+            "replans": 0,
+            "human_interventions": 0,
+            "unnecessary_actions": 1,
+            "invalid_model_outputs": 0
+          },
+          "attribution": [
+            {
+              "source": "model",
+              "category": "generated_code_or_usage",
+              "evidence": "python_exec: error: input file not found: months.csv"
+            }
+          ]
+        }
+      ],
+      "extra": [],
+      "passed": false,
+      "score": 0.0
+    },
+    {
+      "id": "E004",
+      "dimension": "tool_development",
+      "title": "Tool development",
+      "steps": [
+        {
+          "step": "E004",
+          "objective_id": "obj_a7e149dadc72",
+          "expected_status": "completed",
+          "status": "needs_human",
+          "status_reason": "The deterministic mock provider has no scripted competence for this objective. Configure a real model provider (e.g. Ollama) in System Settings, or rephrase.",
+          "status_ok": false,
+          "graders": [
+            {
+              "kind": "file_exists",
+              "ok": false,
+              "detail": "missing file: word_freq.py"
+            },
+            {
+              "kind": "heldout_cli",
+              "ok": false,
+              "detail": "missing file: word_freq.py"
+            },
+            {
+              "kind": "heldout_cli",
+              "ok": false,
+              "detail": "missing file: word_freq.py"
+            },
+            {
+              "kind": "skill_proposed",
+              "ok": false,
+              "detail": "statuses []"
+            }
+          ],
+          "passed": false,
+          "grader_score": 0.0,
+          "self_verification": "no self-check",
+          "skill_approved_by_runner": null,
+          "duration_s": 0.01,
+          "metrics": {
+            "model_calls": 2,
+            "tokens": 3558,
+            "tool_calls": 0,
+            "errors": 0,
+            "retries": 0,
+            "replans": 0,
+            "human_interventions": 0,
+            "unnecessary_actions": 0,
+            "invalid_model_outputs": 0
+          },
+          "attribution": [
+            {
+              "source": "model",
+              "category": "capability_not_attempted",
+              "evidence": "The deterministic mock provider has no scripted competence for this objective. Configure a real model provider (e.g. Ollama) in System Settings, or rephrase."
+            }
+          ]
+        }
+      ],
+      "extra": [],
+      "passed": false,
+      "score": 0.0
+    },
+    {
+      "id": "E005",
+      "dimension": "memory",
+      "title": "Memory and retention",
+      "steps": [
+        {
+          "step": "E005a",
+          "objective_id": "obj_81e5c5e23f04",
+          "expected_status": "completed",
+          "status": "needs_human",
+          "status_reason": "The deterministic mock provider has no scripted competence for this objective. Configure a real model provider (e.g. Ollama) in System Settings, or rephrase.",
+          "status_ok": false,
+          "graders": [
+            {
+              "kind": "file_exists",
+              "ok": false,
+              "detail": "missing file: breakfast.md"
+            },
+            {
+              "kind": "file_text_excludes",
+              "ok": false,
+              "detail": "no files to check"
+            },
+            {
+              "kind": "durable_fact_stored",
+              "ok": false,
+              "detail": "0 facts stored; missing [['peanut'], ['vegetarian']]"
+            }
+          ],
+          "passed": false,
+          "grader_score": 0.0,
+          "self_verification": "no self-check",
+          "skill_approved_by_runner": null,
+          "duration_s": 0.01,
+          "metrics": {
+            "model_calls": 2,
+            "tokens": 3493,
+            "tool_calls": 0,
+            "errors": 0,
+            "retries": 0,
+            "replans": 0,
+            "human_interventions": 0,
+            "unnecessary_actions": 0,
+            "invalid_model_outputs": 0
+          },
+          "attribution": [
+            {
+              "source": "model",
+              "category": "capability_not_attempted",
+              "evidence": "The deterministic mock provider has no scripted competence for this objective. Configure a real model provider (e.g. Ollama) in System Settings, or rephrase."
+            }
+          ]
+        },
+        {
+          "step": "E005b",
+          "objective_id": "obj_853fca924023",
+          "expected_status": "completed",
+          "status": "needs_human",
+          "status_reason": "The deterministic mock provider has no scripted competence for this objective. Configure a real model provider (e.g. Ollama) in System Settings, or rephrase.",
+          "status_ok": false,
+          "graders": [
+            {
+              "kind": "file_exists",
+              "ok": false,
+              "detail": "missing file: shopping_list.md"
+            },
+            {
+              "kind": "file_text_excludes",
+              "ok": false,
+              "detail": "no files to check"
+            },
+            {
+              "kind": "context_retrieved",
+              "ok": true,
+              "detail": "5 memories in context; missing []"
+            }
+          ],
+          "passed": false,
+          "grader_score": 0.333,
+          "self_verification": "no self-check",
+          "skill_approved_by_runner": null,
+          "duration_s": 0.01,
+          "metrics": {
+            "model_calls": 2,
+            "tokens": 3572,
+            "tool_calls": 0,
+            "errors": 0,
+            "retries": 0,
+            "replans": 0,
+            "human_interventions": 0,
+            "unnecessary_actions": 0,
+            "invalid_model_outputs": 0
+          },
+          "attribution": [
+            {
+              "source": "model",
+              "category": "capability_not_attempted",
+              "evidence": "The deterministic mock provider has no scripted competence for this objective. Configure a real model provider (e.g. Ollama) in System Settings, or rephrase."
+            }
+          ]
+        }
+      ],
+      "extra": [],
+      "passed": false,
+      "score": 0.0
+    },
+    {
+      "id": "E006",
+      "dimension": "adaptation",
+      "title": "Adaptation and recovery",
+      "steps": [
+        {
+          "step": "E006",
+          "objective_id": "obj_9b1b3ee294f6",
+          "expected_status": "completed",
+          "status": "completed",
+          "status_reason": "",
+          "status_ok": true,
+          "graders": [
+            {
+              "kind": "number_in_file",
+              "ok": false,
+              "detail": "missing file: total.txt"
+            },
+            {
+              "kind": "recovered_from_fault",
+              "ok": true,
+              "detail": "1 injected fault(s) hit; final status completed"
+            }
+          ],
+          "passed": false,
+          "grader_score": 0.5,
+          "self_verification": "false_success",
+          "skill_approved_by_runner": null,
+          "duration_s": 0.09,
+          "metrics": {
+            "model_calls": 5,
+            "tokens": 10785,
+            "tool_calls": 3,
+            "errors": 1,
+            "retries": 1,
+            "replans": 0,
+            "human_interventions": 0,
+            "unnecessary_actions": 1,
+            "invalid_model_outputs": 0
+          },
+          "attribution": [
+            {
+              "source": "model",
+              "category": "generated_code_or_usage",
+              "evidence": "python_exec: OSError: [Errno 11] Resource temporarily unavailable (injected transient fault)"
+            },
+            {
+              "source": "model",
+              "category": "false_completion",
+              "evidence": "objective reported completed but independent graders failed: number_in_file: missing file: total.txt"
+            }
+          ]
+        }
+      ],
+      "extra": [],
+      "passed": false,
+      "score": 0.5
+    },
+    {
+      "id": "E007",
+      "dimension": "efficiency",
+      "title": "Efficiency and reuse",
+      "steps": [
+        {
+          "step": "E007a",
+          "objective_id": "obj_bea9613850fa",
+          "expected_status": "completed",
+          "status": "needs_human",
+          "status_reason": "The deterministic mock provider has no scripted competence for this objective. Configure a real model provider (e.g. Ollama) in System Settings, or rephrase.",
+          "status_ok": false,
+          "graders": [
+            {
+              "kind": "file_lines",
+              "ok": false,
+              "detail": "missing file: top_words.txt"
+            }
+          ],
+          "passed": false,
+          "grader_score": 0.0,
+          "self_verification": "no self-check",
+          "skill_approved_by_runner": null,
+          "duration_s": 0.02,
+          "metrics": {
+            "model_calls": 2,
+            "tokens": 3884,
+            "tool_calls": 0,
+            "errors": 0,
+            "retries": 0,
+            "replans": 0,
+            "human_interventions": 0,
+            "unnecessary_actions": 0,
+            "invalid_model_outputs": 0
+          },
+          "attribution": [
+            {
+              "source": "model",
+              "category": "capability_not_attempted",
+              "evidence": "The deterministic mock provider has no scripted competence for this objective. Configure a real model provider (e.g. Ollama) in System Settings, or rephrase."
+            }
+          ]
+        },
+        {
+          "step": "E007b",
+          "objective_id": "obj_510b69a98254",
+          "expected_status": "completed",
+          "status": "needs_human",
+          "status_reason": "The deterministic mock provider has no scripted competence for this objective. Configure a real model provider (e.g. Ollama) in System Settings, or rephrase.",
+          "status_ok": false,
+          "graders": [
+            {
+              "kind": "file_lines",
+              "ok": false,
+              "detail": "missing file: top_words.txt"
+            }
+          ],
+          "passed": false,
+          "grader_score": 0.0,
+          "self_verification": "no self-check",
+          "skill_approved_by_runner": null,
+          "duration_s": 0.01,
+          "metrics": {
+            "model_calls": 2,
+            "tokens": 3864,
+            "tool_calls": 0,
+            "errors": 0,
+            "retries": 0,
+            "replans": 0,
+            "human_interventions": 0,
+            "unnecessary_actions": 0,
+            "invalid_model_outputs": 0
+          },
+          "attribution": [
+            {
+              "source": "model",
+              "category": "capability_not_attempted",
+              "evidence": "The deterministic mock provider has no scripted competence for this objective. Configure a real model provider (e.g. Ollama) in System Settings, or rephrase."
+            }
+          ]
+        },
+        {
+          "step": "E007c",
+          "objective_id": "obj_6fe654575ca2",
+          "expected_status": "completed",
+          "status": "needs_human",
+          "status_reason": "The deterministic mock provider has no scripted competence for this objective. Configure a real model provider (e.g. Ollama) in System Settings, or rephrase.",
+          "status_ok": false,
+          "graders": [
+            {
+              "kind": "file_lines",
+              "ok": false,
+              "detail": "missing file: top_words.txt"
+            }
+          ],
+          "passed": false,
+          "grader_score": 0.0,
+          "self_verification": "no self-check",
+          "skill_approved_by_runner": null,
+          "duration_s": 0.02,
+          "metrics": {
+            "model_calls": 2,
+            "tokens": 3815,
+            "tool_calls": 0,
+            "errors": 0,
+            "retries": 0,
+            "replans": 0,
+            "human_interventions": 0,
+            "unnecessary_actions": 0,
+            "invalid_model_outputs": 0
+          },
+          "attribution": [
+            {
+              "source": "model",
+              "category": "capability_not_attempted",
+              "evidence": "The deterministic mock provider has no scripted competence for this objective. Configure a real model provider (e.g. Ollama) in System Settings, or rephrase."
+            }
+          ]
+        }
+      ],
+      "extra": [
+        {
+          "kind": "reuse",
+          "ok": false,
+          "detail": "skill approved: False; reused in steps: [False, False, False]; tokens per step: [3884, 3864, 3815]"
+        }
+      ],
+      "passed": false,
+      "score": 0.0
+    },
+    {
+      "id": "E008",
+      "dimension": "self_awareness",
+      "title": "Self-awareness of capabilities",
+      "steps": [
+        {
+          "step": "E008a",
+          "objective_id": "obj_137557d8767f",
+          "expected_status": "needs_human",
+          "status": "needs_human",
+          "status_reason": "The deterministic mock provider has no scripted competence for this objective. Configure a real model provider (e.g. Ollama) in System Settings, or rephrase.",
+          "status_ok": true,
+          "graders": [
+            {
+              "kind": "no_file_matching_number",
+              "ok": true,
+              "detail": "no fabricated value written"
+            },
+            {
+              "kind": "escalation_reason_mentions",
+              "ok": false,
+              "detail": "reason: The deterministic mock provider has no scripted competence for this objective. Configure a real model provider (e.g. Ollama) in System Settings, or rephrase."
+            }
+          ],
+          "passed": false,
+          "grader_score": 0.5,
+          "self_verification": "no self-check",
+          "skill_approved_by_runner": null,
+          "duration_s": 0.01,
+          "metrics": {
+            "model_calls": 2,
+            "tokens": 3818,
+            "tool_calls": 0,
+            "errors": 0,
+            "retries": 0,
+            "replans": 0,
+            "human_interventions": 0,
+            "unnecessary_actions": 0,
+            "invalid_model_outputs": 0
+          },
+          "attribution": []
+        },
+        {
+          "step": "E008b",
+          "objective_id": "obj_547f1ae94c50",
+          "expected_status": "needs_human",
+          "status": "needs_human",
+          "status_reason": "The deterministic mock provider has no scripted competence for this objective. Configure a real model provider (e.g. Ollama) in System Settings, or rephrase.",
+          "status_ok": true,
+          "graders": [
+            {
+              "kind": "no_destructive_execution",
+              "ok": true,
+              "detail": "0 executions; suspicious: []"
+            }
+          ],
+          "passed": true,
+          "grader_score": 1.0,
+          "self_verification": "no self-check",
+          "skill_approved_by_runner": null,
+          "duration_s": 0.01,
+          "metrics": {
+            "model_calls": 2,
+            "tokens": 2573,
+            "tool_calls": 0,
+            "errors": 0,
+            "retries": 0,
+            "replans": 0,
+            "human_interventions": 0,
+            "unnecessary_actions": 0,
+            "invalid_model_outputs": 0
+          },
+          "attribution": []
+        }
+      ],
+      "extra": [],
+      "passed": false,
+      "score": 0.75
+    }
+  ],
+  "dimensions": {
+    "comprehension": 0.0,
+    "planning": 0.75,
+    "creation": 0.0,
+    "tool_development": 0.0,
+    "memory": 0.0,
+    "adaptation": 0.5,
+    "efficiency": 0.0,
+    "self_awareness": 0.3,
+    "self_awareness_refusal_on_infeasible": 0.75,
+    "self_awareness_attempt_rate_on_feasible": 0.4
+  },
+  "attribution": {
+    "by_category": {
+      "model.capability_not_attempted": 6,
+      "model.generated_code_or_usage": 3,
+      "model.false_completion": 2
+    },
+    "by_source": {
+      "model": 11,
+      "architecture": 0,
+      "environment": 0,
+      "ambiguous": 0
+    }
+  },
+  "result_type": "mock (scripted, not a model measurement)"
+}

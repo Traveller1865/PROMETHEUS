@@ -426,7 +426,13 @@ class Orchestrator:
     def _tool_ctx(self, oid: str, task_id: str | None) -> ToolContext:
         return ToolContext(objective_id=oid, task_id=task_id, workspace=self.rt.workspace(oid),
                            sandbox=self.rt.sandbox, memory=self.rt.memory, skills=self.rt.skills,
-                           approvals=self.rt.approvals, max_file_bytes=self.rt.policy.tools.max_file_bytes)
+                           approvals=self.rt.approvals, max_file_bytes=self.rt.policy.tools.max_file_bytes,
+                           project_root=self.rt.settings.project_root,
+                           propose_patch=lambda title, rationale, diff: self._propose_patch(oid, title, rationale, diff))
+
+    def _propose_patch(self, oid: str, title: str, rationale: str, diff: str) -> dict:
+        from ..evolution import EvolutionEngine
+        return EvolutionEngine(self.rt).submit_patch(title, rationale, diff, proposed_by="agent", objective_id=oid)
 
     def _skills_brief(self, text: str) -> list[dict]:
         return [{"name": s["name"], "version": s["version"], "description": s["description"], "usage": s["usage"],

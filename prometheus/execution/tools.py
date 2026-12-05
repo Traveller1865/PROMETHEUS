@@ -44,6 +44,8 @@ class ToolContext:
     skills: SkillLibrary
     approvals: "Approvals"
     max_file_bytes: int
+    project_root: Path | None = None   # for read-only source inspection
+    propose_patch: Any = None          # callable(title, rationale, diff) -> experiment (evolution engine)
 
     def path(self, rel: str) -> Path:
         return Governor.confine(self.workspace, rel)
@@ -282,6 +284,97 @@ class MemorySearch(Tool):
                                                               "validation_status", "source")} for h in hits])
 
 
+# ------------------------------------------------------- source inspection (read-only)
+SOURCE_DENY_PARTS = {".git", "var", "__pycache__", ".pytest_cache", "node_modules", ".venv", "venv"}
+SOURCE_DENY_SUFFIXES = (".token", ".key", ".pem", ".p12", ".sqlite", ".db", ".pyc")
+
+
+def source_path(ctx: ToolContext, rel: str) -> Path:
+    """Resolve a path inside the project for READ-ONLY inspection. Secrets and runtime data are refused."""
+    if ctx.project_root is None:
+        raise GovernanceError("source inspection is not available in this context")
+    p = Governor.confine(ctx.project_root, rel or ".")
+    parts = p.relative_to(ctx.project_root.resolve()).parts
+    name = p.name.lower()
+    if (SOURCE_DENY_PARTS & set(parts)) or name.startswith(".env") or name.endswith(SOURCE_DENY_SUFFIXES) \
+            or "secret" in name or "credential" in name:
+        raise GovernanceError(f"source path '{rel}' is not readable (runtime data, VCS internals or secrets)")
+    return p
+
+
+class SourceList(Tool):
+    name = "source_list"
+    description = ("List PROMETHEUS's own source files (read-only), to inspect how it works before proposing an "
+                   "improvement. Paths are relative to the project root.")
+    limitations = ("read-only", "runtime data, .git and secret-like files are excluded")
+
+    class Args(BaseModel):
+        path: str = "prometheus"
+        pattern: str = "*.py"
+
+    def run(self, args, ctx):
+        root = source_path(ctx, args.path)
+        base = ctx.project_root.resolve()
+        out = []
+        for f in sorted(root.rglob(args.pattern)):
+            try:
+                if f.is_file():
+                    source_path(ctx, f.relative_to(base).as_posix())
+                    out.append({"path": f.relative_to(base).as_posix(), "bytes": f.stat().st_size})
+            except GovernanceError:
+                continue
+            if len(out) >= 300:
+                break
+        return ToolResult(ok=True, output=out)
+
+
+class SourceRead(Tool):
+    name = "source_read"
+    description = ("Read one of PROMETHEUS's own source/documentation files (read-only). Changes can only be "
+                   "PROPOSED through the evolution engine; governance and evaluation code are Level 0 and "
+                   "cannot be changed by the system.")
+    limitations = ("read-only", "text files up to max_bytes", "runtime data, .git and secret-like files are excluded")
+
+    class Args(BaseModel):
+        path: str
+        max_bytes: int = Field(default=40000, le=200000)
+
+    def run(self, args, ctx):
+        p = source_path(ctx, args.path)
+        if not p.is_file():
+            return ToolResult(ok=False, error=f"source file not found: {args.path}")
+        data = p.read_bytes()[: args.max_bytes]
+        return ToolResult(ok=True, output={"path": args.path, "content": data.decode(errors="replace"),
+                                           "truncated": p.stat().st_size > args.max_bytes})
+
+
+class ProposeCodeChange(Tool):
+    name = "propose_code_change"
+    description = ("Submit a unified diff (written to a file in the workspace) as a PROPOSED improvement to "
+                   "PROMETHEUS's own code. It is NOT applied: Level 0 files (governance, evaluation, protected "
+                   "tests, benchmarks, config, CI) are refused; other changes wait for the operator to run "
+                   "sandboxed regression tests and approve promotion.")
+    idempotent = False
+    limitations = ("proposal only - never applied without human approval", "Level 0 paths refused",
+                   "diff must apply cleanly to the current HEAD")
+
+    class Args(BaseModel):
+        title: str
+        rationale: str
+        diff_path: str = Field(description="workspace path of a unified diff (git diff format, a/ b/ prefixes)")
+
+    def run(self, args, ctx):
+        if ctx.propose_patch is None:
+            return ToolResult(ok=False, error="code proposals are not available in this context")
+        diff = ctx.path(args.diff_path).read_text()
+        exp = ctx.propose_patch(args.title, args.rationale, diff)
+        if exp["status"] == "refused_by_governance":
+            return ToolResult(ok=False, error=f"governance: {exp['error']}")
+        return ToolResult(ok=True, output={"experiment_id": exp["id"], "status": exp["status"],
+                                           "files": exp["changed_files"],
+                                           "next": "operator must start evaluation and approve promotion"})
+
+
 class DisabledInterface(Tool):
     """Contract placeholder for capabilities deliberately not enabled in V0.1."""
 
@@ -296,7 +389,8 @@ class DisabledInterface(Tool):
 
 def builtin_tools() -> dict[str, Tool]:
     tools: list[Tool] = [FileWrite(), FileRead(), FileList(), Calculate(), PythonExec(), InvokeSkill(),
-                         ProposeSkill(), MemorySearch(),
+                         ProposeSkill(), MemorySearch(), SourceList(), SourceRead(),
+                         ProposeCodeChange(),
                          DisabledInterface("shell", "Run an allow-listed terminal command (planned)."),
                          DisabledInterface("http_fetch", "Fetch an approved URL (planned; output untrusted)."),
                          DisabledInterface("browser", "Drive a browser-based application (planned)."),

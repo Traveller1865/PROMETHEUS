@@ -26,6 +26,8 @@ allow_unisolated_execution = false
 enabled = [
     "file_read", "file_write", "file_list", "calculate",
     "python_exec", "invoke_skill", "propose_skill", "memory_search",
+    "source_list", "source_read",   # read-only self-inspection (V0.2)
+    "propose_code_change",          # records a proposal only; evaluation + promotion are operator actions
 ]
 # Tools that need a per-call human approval before they run.
 require_approval = []
@@ -50,5 +52,7 @@ evolution_promotion = true
 [mutability]
 # Level 0: human only. Level 2: AI may develop and experiment (promotion still needs approval in V0.1).
 # Everything else under prometheus/ is Level 1: AI may propose, human approval required.
-level0 = ["config/", "prometheus/governance/", "prometheus/evaluation/", "tests/protected/", "evals/"]
+# CI (.github/) and packaging (pyproject.toml) are deployment controls: human only.
+level0 = ["config/", "prometheus/governance/", "prometheus/evaluation/", "tests/protected/", "evals/",
+          ".github/", "pyproject.toml"]
 level2 = ["prometheus/workflows/"]

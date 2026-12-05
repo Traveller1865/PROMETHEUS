@@ -1,4 +1,4 @@
-# Architecture — PROMETHEUS V0.1
+# Architecture — PROMETHEUS V0.2
 
 ## Shape of the system
 
@@ -123,3 +123,30 @@ side channels via CPU/timing; denial of service against the local API by other l
 ## Simplicity choices
 No message queue, ORM, auth service, vector DB, or frontend build. One file per concern. These are
 revisited only when a measured need appears (see DECISION_LOG).
+
+
+## V0.2 additions (Directive 002)
+
+```
+                 ┌─────────────── Level 0 (human only) ───────────────┐
+                 │ governance · evaluation (checks, harness, curriculum │
+                 │ graders, attribution) · evals/ · protected tests ·   │
+                 │ config · CI · packaging                              │
+                 └──────────────────────────────────────────────────────┘
+ operator ──► Orchestrator ──► CognitiveEngine ──► RoutedProvider ──► role → Mock | Ollama(model, num_ctx, …)
+                │   ▲  context: objective, inputs, operator_preferences (incl. quote-verified facts),
+                │   │           capabilities (self-model from the capability registry), approved skills,
+                │   │           relevant experience, validated knowledge, unverified hypotheses, observations
+                │   └─ replan_after: task output → observations → re-plan
+                ├─► ToolExecutor (governed) ─► tools incl. source_read/list, propose_code_change
+                └─► conclusion: ExperienceRecord (facts by code + model reflection, attributed)
+                         ├─► experiences table · episodic summary · semantic candidates (unvalidated)
+                         └─► working memory deleted
+ evolution/observe.py: experiences → recurring failures → hypotheses (unvalidated)
+ evolution/engine.py:  Level 2 JSON experiments (V0.1) + Level 1 code proposals (sandboxed evaluation,
+                       human-approved promotion, revert rollback)
+```
+
+Model routing is configuration: `PROMETHEUS_MODEL_ROUTING`, `/api/settings/model-routing`, or the CLI `--routing`.
+See MODEL_EVALUATION, LEARNING_PROTOCOL, COGNITIVE_CURRICULUM, CAPABILITY_REGISTRY. Known weaknesses and the
+backlog are in DEVELOPMENT_ROADMAP.

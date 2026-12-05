@@ -1,6 +1,6 @@
 {
   "files": {
-    "config/governance.toml": "1e04f040e56c0790bbee48f1e0091ce9da69a2948c868dc8b12b9515aa6c387a",
+    "config/governance.toml": "5895f978d06207eb5b0754c2c8d9cedf6c1e1138493836a879a2ac6d57be7b7e",
     "evals/benchmarks/core.json": "6bd41ab4bb0b6b1aa23e95182ac37486a8d4f7e75369dcf3ececb7cc12f836f3",
     "evals/curriculum/cognitive_v1.json": "69087d78ad93606d257ffc1cdfdd032924390f0a8ac642f8f34d8df01f95b9e4",
     "prometheus/evaluation/__init__.py": "3475edd10fc18c2ac1ad900b4f1f67b0f44f18a2584747f55c6492af51014332",

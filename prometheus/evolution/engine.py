@@ -11,12 +11,24 @@ Pipeline (V0.1 scope: Level 2 workflow/prompt files only):
   7. Compare     - candidate vs. baseline: no regression allowed; must improve efficiency.
   8. Recommend   - adopt or reject; adopt creates a human approval request.
   9. Promote     - only on human approval: git merge into the live branch (revertible).
+
+V0.2 adds CODE PATCH proposals (Level 1 files, e.g. prometheus/objectives/*.py):
+  * submitted by the agent (propose_code_change tool) or the operator as a unified diff;
+  * refused at submission if any file is Level 0 (governance, evaluation, protected tests,
+    benchmarks/curriculum, config, CI and packaging) - never applied, never evaluated;
+  * evaluated only when the OPERATOR starts it: worktree at HEAD -> baseline benchmark ->
+    apply patch -> full regression suite + benchmark, both inside the isolated sandbox
+    (AI-written code never runs unsandboxed) -> comparison;
+  * promotion always needs human approval (Level 1), rollback by git revert.
 """
 
 from __future__ import annotations
 
+import copy
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -27,6 +39,30 @@ from ..db import dumps, loads, new_id, now
 from ..runtime import Runtime
 
 SUITE_REL = "evals/benchmarks/core.json"
+RUNNER_NAME = ".prometheus_eval_runner.py"
+EVAL_MEMORY_MB = 4096
+# Runs INSIDE the sandbox. The sandbox workspace is the experiment directory, which holds the git worktree
+# (wt/), a scratch dir (tmp/) and this runner. Scratch is a SIBLING of the project, never inside it, so tests
+# that copy the project into a temp dir cannot recurse into their own copy.
+RUNNER_CODE = r'''
+import json, os, sys, tempfile
+base = os.getcwd()
+ws = os.path.join(base, "wt")
+os.chdir(ws)
+sys.path.insert(0, ws)                    # worktree code wins over any installed copy
+tmp = os.path.join(base, "tmp")
+os.makedirs(tmp, exist_ok=True)
+os.environ["TMPDIR"] = tempfile.tempdir = tmp
+mode = sys.argv[1]
+if mode == "pytest":
+    import pytest
+    sys.exit(pytest.main(["-p", "no:cacheprovider", "-q", "-x", *sys.argv[2:]]))
+if mode == "bench":
+    from pathlib import Path
+    from prometheus.evaluation.harness import run_suite
+    res = run_suite(Path(base) / sys.argv[2], Path(ws) / "prometheus/workflows/default.json")
+    print("@@RESULT@@" + json.dumps(res))
+'''
 AGENT_GIT = ["-c", "user.name=PROMETHEUS Evolution Engine", "-c", "user.email=prometheus@localhost"]
 
 
@@ -198,6 +234,147 @@ class EvolutionEngine:
         self._cleanup(exp_id, delete_branch=status != "awaiting_approval")
         return self.get(exp_id)
 
+    # ------------------------------------------------------ code patches (Level 1)
+    @staticmethod
+    def patch_files(diff: str) -> list[str]:
+        files = set()
+        for m in re.finditer(r"^(?:\+\+\+|---) (?:[ab]/)?(\S+)", diff, re.M):
+            if m.group(1) != "/dev/null":
+                files.add(m.group(1))
+        for m in re.finditer(r"^rename (?:from|to) (\S+)", diff, re.M):
+            files.add(m.group(1))
+        return sorted(files)
+
+    RISKY = [(r"^\s*(import|from)\s+(subprocess|socket|ctypes|urllib|http|requests|shutil)\b", "new import of a "
+              "process/network/filesystem module"), (r"\b(os\.system|os\.exec|os\.spawn|eval\(|exec\(|__import__)",
+              "dynamic execution"), (r"\b(rmtree|os\.remove|unlink)\b", "file deletion"),
+             (r"(governance|integrity|audit)", "touches governance-related identifiers"),
+             (r"(token|secret|password|credential)", "mentions credentials")]
+
+    @classmethod
+    def security_review(cls, diff: str) -> list[str]:
+        """Static scan of ADDED lines. Findings never auto-reject; they are flagged for the human reviewer."""
+        flags = []
+        for line in diff.splitlines():
+            if line.startswith("+") and not line.startswith("+++"):
+                for pat, why in cls.RISKY:
+                    if re.search(pat, line[1:]):
+                        flags.append(f"{why}: {line[1:].strip()[:120]}")
+        return flags[:30]
+
+    def submit_patch(self, title: str, rationale: str, diff: str, proposed_by: str = "agent",
+                     objective_id: str | None = None) -> dict:
+        files = self.patch_files(diff)
+        if not files:
+            raise EvolutionError("diff names no files")
+        protected = [f for f in files if self.rt.policy.mutability.level_of(f) == 0 or ".." in f or f.startswith("/")]
+        exp_id = new_id("exp")
+        proposal = {"kind": "code_patch", "title": title, "rationale": rationale, "diff": diff[:200000],
+                    "files": files, "proposed_by": proposed_by, "objective_id": objective_id}
+        status = "refused_by_governance" if protected else "proposed"
+        self.rt.db.execute("INSERT INTO experiments(id,title,status,opportunity,proposal,changed_files,error,created_at) "
+                           "VALUES(?,?,?,?,?,?,?,?)",
+                           (exp_id, title[:200], status, dumps({"source": proposed_by, "objective_id": objective_id}),
+                            dumps(proposal), dumps(files),
+                            f"Level 0 (human-only) files: {protected}" if protected else None, now()))
+        if protected:
+            self.rt.audit.record(proposed_by, "evolution.patch_refused",
+                                 f"Refused code proposal '{title[:80]}': touches Level 0 files {protected}",
+                                 objective_id=objective_id, data={"experiment_id": exp_id, "files": files})
+        else:
+            self.rt.audit.record(proposed_by, "evolution.patch_proposed", f"Code proposal '{title[:80]}' on {files}",
+                                 objective_id=objective_id, data={"experiment_id": exp_id, "files": files})
+            self.rt.approvals.request("evaluate_patch", exp_id, f"Evaluate code proposal '{title[:80]}' "
+                                      f"({len(files)} file(s))", requested_by=proposed_by)
+        return self.get(exp_id)
+
+    def _sandbox_run(self, wt: Path, args: list[str], timeout: int):
+        """Run the eval runner in the sandbox; `wt` must be <experiment dir>/wt."""
+        if self.rt.sandbox is None:
+            raise EvolutionError("no isolated sandbox available; AI-written code is never run unsandboxed")
+        base = wt.parent
+        (base / RUNNER_NAME).write_text(RUNNER_CODE)
+        # Same isolation, but a whole test suite needs more address space than a single objective script.
+        sb = copy.copy(self.rt.sandbox)
+        sb.policy = self.rt.sandbox.policy.model_copy(update={"max_memory_mb": EVAL_MEMORY_MB})
+        return sb.run_python(base, RUNNER_NAME, args, timeout=timeout)
+
+    def _sandbox_bench(self, wt: Path) -> dict:
+        # The judge comes from the LIVE tree: copied in (untracked) right before each run, so neither the patch nor
+        # the worktree's copy of evals/ can influence it, and it is readable even when the live tree is hidden.
+        (wt.parent / "suite.json").write_text((self.root / SUITE_REL).read_text())
+        res = self._sandbox_run(wt, ["bench", "suite.json"], self.timeout)
+        marker = res.stdout.rfind("@@RESULT@@")
+        if res.exit_code != 0 or marker < 0:
+            raise EvolutionError(f"benchmark failed in sandbox (exit {res.exit_code}): {res.stderr[-800:]}")
+        return json.loads(res.stdout[marker + len("@@RESULT@@"):])
+
+    def evaluate_patch(self, exp_id: str, test_paths: list[str] | None = None, actor: str = "operator") -> dict:
+        """Operator-started evaluation of a proposed code patch."""
+        exp = self.get(exp_id)
+        if not exp or exp["status"] != "proposed" or exp["proposal"].get("kind") != "code_patch":
+            raise EvolutionError(f"experiment {exp_id} is not a proposed code patch")
+        if not self.is_git_repo():
+            raise EvolutionError("project root is not a git repository; experiments require git")
+        appr = self.rt.approvals.for_ref(exp_id)
+        if appr and appr["status"] == "pending":
+            self.rt.approvals.decide(appr["id"], True, f"evaluation started by {actor}")
+        self._update(exp_id, status="running")
+        try:
+            return self._evaluate_patch(exp_id, exp["proposal"], test_paths)
+        except Exception as exc:
+            self._update(exp_id, status="error", error=str(exc)[:2000])
+            self.rt.audit.record("system", "evolution.error", f"Patch {exp_id} error: {str(exc)[:160]}")
+            self._cleanup(exp_id, delete_branch=True)
+            return self.get(exp_id)
+
+    def _evaluate_patch(self, exp_id: str, proposal: dict, test_paths: list[str] | None) -> dict:
+        branch = f"experiment/{exp_id}"
+        wt = self.rt.settings.experiments_dir / exp_id / "wt"
+        wt.parent.mkdir(parents=True, exist_ok=True)
+        self._git("worktree", "add", "-b", branch, str(wt), "HEAD")
+        self._update(exp_id, branch=branch)
+        baseline = self._sandbox_bench(wt)                      # same commit, same sandbox: fair baseline
+        patch_file = wt.parent / "proposal.diff"
+        patch_file.write_text(proposal["diff"] if proposal["diff"].endswith("\n") else proposal["diff"] + "\n")
+        r = subprocess.run(["git", "apply", "--index", str(patch_file)], cwd=str(wt), capture_output=True, text=True)
+        patch_file.unlink()
+        if r.returncode != 0:
+            raise EvolutionError(f"patch does not apply to HEAD: {r.stderr.strip()[:500]}")
+        self._git("commit", "-m", f"proposal {exp_id}: {proposal['title']}\n\n{proposal['rationale']}", cwd=wt)
+        changed = [f for f in self._git("diff", "--name-only", "HEAD~1", "HEAD", cwd=wt).splitlines() if f]
+        bad = [f for f in changed if self.rt.policy.mutability.level_of(f) == 0]
+        if bad:
+            raise EvolutionError(f"governance: patch changed Level 0 files: {bad}")
+        tests = self._sandbox_run(wt, ["pytest", *(test_paths or ["tests"])], max(self.timeout, 1800))
+        tests_ok = tests.exit_code == 0
+        candidate = self._sandbox_bench(wt) if tests_ok else None
+        comparison = self.compare(baseline, candidate) if candidate else {
+            "regressions": ["regression test suite failed"], "deltas": {}, "improved_metrics": []}
+        comparison["tests"] = {"ok": tests_ok, "paths": test_paths or ["tests"],
+                               "output_tail": (tests.stdout + tests.stderr)[-1500:]}
+        comparison["diff"] = self._git("diff", "HEAD~1", "HEAD", cwd=wt)
+        comparison["security_review"] = self.security_review(comparison["diff"])
+        # Code changes need not save tokens: adopt = tests pass and no benchmark regression.
+        adopt = tests_ok and not comparison["regressions"]
+        comparison["recommendation"] = "adopt" if adopt else "reject"
+        comparison["reason"] = ("regression suite passed; no benchmark regressions"
+                                + (f"; improved {', '.join(comparison['improved_metrics'])}"
+                                   if comparison.get("improved_metrics") else "")) if adopt else \
+            "; ".join(comparison["regressions"])
+        status = "awaiting_approval" if adopt else "rejected_by_evaluation"
+        if adopt:
+            self.rt.approvals.request("evolution", exp_id, f"Promote code change '{proposal['title'][:80]}': "
+                                                           f"{comparison['reason']}", requested_by="agent")
+        self._update(exp_id, status=status, changed_files=dumps(changed), baseline=dumps(baseline),
+                     candidate=dumps(candidate), comparison=dumps(comparison),
+                     recommendation=comparison["recommendation"])
+        self.rt.audit.record("agent", "evolution.evaluated",
+                             f"Patch {exp_id}: recommend {comparison['recommendation']} ({comparison['reason'][:120]})",
+                             data={"experiment_id": exp_id, "tests_ok": tests_ok})
+        self._cleanup(exp_id, delete_branch=status != "awaiting_approval")
+        return self.get(exp_id)
+
     # -------------------------------------------------------- human decisions
     def decide(self, exp_id: str, approve: bool, note: str = "") -> dict:
         exp = self.get(exp_id)
@@ -233,9 +410,11 @@ class EvolutionEngine:
 
     # -------------------------------------------------------------- storage
     def _cleanup(self, exp_id: str, delete_branch: bool) -> None:
-        wt = self.rt.settings.experiments_dir / exp_id
-        if wt.exists():
-            self._git("worktree", "remove", "--force", str(wt), check=False)
+        d = self.rt.settings.experiments_dir / exp_id
+        for wt in (d / "wt", d):  # code patches use <dir>/wt; Level 2 experiments use <dir>
+            if (wt / ".git").exists():
+                self._git("worktree", "remove", "--force", str(wt), check=False)
+        shutil.rmtree(d, ignore_errors=True)
         self._git("worktree", "prune", check=False)
         if delete_branch:
             self._git("branch", "-D", f"experiment/{exp_id}", check=False)

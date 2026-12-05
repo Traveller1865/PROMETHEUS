@@ -68,3 +68,53 @@ Format: decision · rationale · alternatives considered · limitations / revisi
 
 ### D-015 Budget windows on human resume
 * **Rationale:** an escalation for budget exhaustion must be resumable without losing totals; baselines record the operator's grant explicitly (`human_interventions` counted).
+
+## V0.2 — Directive 002 (cognitive activation)
+
+### D-016 Authoritative repository and branch workflow
+* **Decision:** `Traveller1865/PROMETHEUS` is authoritative. `main` is the stable branch; work happens on feature
+  branches and lands through PRs gated by the `regression-tests` CI check. The redundant copy on the Test-Git
+  branch was removed in a normal commit; history was not rewritten.
+* **Limitations:** the integration was refused (HTTP 403) when creating releases and branch protection. CONTRIBUTING.md
+  gives the manual steps.
+
+### D-017 Explicit Ollama context window and classified provider errors
+* **Rationale:** Ollama's default context (2–4k tokens) silently truncates PROMETHEUS prompts, which would make
+  architecture failures look like model failures. Errors are classified so attribution can separate the
+  environment from the model.
+* **Alternatives:** OpenAI-compatible endpoint (loses `format` JSON-schema support on some versions); streaming
+  (unneeded for JSON phases).
+
+### D-018 Per-role routing instead of a single model
+* **Rationale:** phases differ in difficulty and frequency; on CPU-only machines the latency budget favours a small
+  model for short phases. Routing is configuration, so curriculum runs can compare mixes without code changes.
+
+### D-019 The capability registry is derived from live state, never hand-maintained
+* **Rationale:** a self-model that drifts from reality causes fabrication or needless refusal. Deriving it from the
+  policy, tool contracts, sandbox and history keeps it true by construction.
+
+### D-020 Facts by code, interpretations by model; durable facts need a verbatim quote
+* **Rationale:** the directive forbids unverified AI conclusions becoming authoritative. Quote verification is a cheap,
+  deterministic faithfulness test for operator facts. Lessons stay candidates until validated.
+* **Limitations:** a faithful quote can still be over-generalised by the model's paraphrase (the quote is stored
+  with the statement so a human can see both).
+
+### D-021 Evaluation package, CI and packaging become Level 0
+* **Rationale:** the graders and the deployment controls must be outside autonomous authority. Otherwise a code
+  proposal could weaken its own judge.
+
+### D-022 Independent curriculum graders with hidden ground truth; mock results are labelled calibration
+* **Rationale:** the model's own checks cannot measure the model. Held-out inputs catch overfitting to the visible
+  example. Labelling prevents mock numbers from being mistaken for intelligence measurements.
+
+### D-023 Code proposals: Level 1 only, operator-started sandboxed evaluation, human promotion
+* **Rationale:** the directive permits inspection and proposals, not unrestricted modification. Evaluation runs
+  inside the sandbox because the code is AI-written. The baseline is measured in the same worktree before the patch,
+  so the comparison is fair. A static security review flags risky additions for the human. It never auto-approves.
+* **Alternatives:** automatic evaluation on submission (rejected: it spends resources without a human in the loop at
+  this stage); host-side test runs (rejected: they execute untrusted code unsandboxed).
+
+### D-024 No real-model results fabricated
+* **Context:** the development environment cannot reach or install Ollama (network policy).
+* **Decision:** ship the contract-tested integration, the measuring instrument and reproducible instructions. Leave
+  the real baseline table empty until it is measured on the operator's hardware.

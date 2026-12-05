@@ -8,6 +8,7 @@ hand-maintained, so it cannot drift from reality.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from .db import now
@@ -78,7 +79,9 @@ def build_registry(rt, authorized: list[str] | None = None) -> dict[str, Any]:
             "capabilities": caps, "knowledge": knowledge,
             "approval_required_for": [x for x, on in (("skill registration", rt.policy.approval.skill_registration),
                                                       ("promotion of self-improvements",
-                                                       rt.policy.approval.evolution_promotion)) if on]}
+                                                       rt.policy.approval.evolution_promotion)) if on]
+            + ["evaluation of code-change proposals (Level 1)"],
+            "outside_autonomous_authority": [f"{p} (Level 0: human only)" for p in rt.policy.mutability.level0]}
 
 
 def self_model(rt, authorized: list[str] | None = None) -> dict[str, Any]:
@@ -107,6 +110,9 @@ def to_markdown(reg: dict) -> str:
     lines = ["# Capability Registry (generated)", "",
              f"Generated {reg['generated_at']} from live state. Sandbox: **{reg['sandbox']['backend']}** — "
              f"{reg['sandbox']['isolation']}.", "",
+             "Regenerate with `python -m prometheus capabilities --markdown` (live view: `GET /api/capabilities`). "
+             "Each entry is derived from governance policy, the tool contract, the sandbox and execution history, "
+             "so it cannot drift from what the system can actually do.", "",
              "| Capability | Kind | Version | Validation | Permission | Dependencies | Limitations | Performance |",
              "|---|---|---|---|---|---|---|---|"]
     for c in reg["capabilities"]:
@@ -114,6 +120,7 @@ def to_markdown(reg: dict) -> str:
         perf = f"{p['calls']} calls, {p.get('success_rate')} ok" if p.get("calls") else "no history"
         lines.append(f"| `{c['name']}` | {c['kind']} | {c['version']} | {c['validation_status']} | {c['permission']} | "
                      f"{', '.join(c['dependencies']) or '—'} | {'; '.join(c['limitations']) or '—'} | {perf} |")
+    lines += ["", "## Models", "", f"```json\n{json.dumps(reg['models'], indent=2)}\n```"]
     lines += ["", "## Knowledge", ""]
     if reg["knowledge"]:
         for kind, by in sorted(reg["knowledge"].items()):
@@ -121,4 +128,6 @@ def to_markdown(reg: dict) -> str:
     else:
         lines.append("- (empty)")
     lines += ["", "## Requires human approval", ""] + [f"- {x}" for x in reg["approval_required_for"]]
+    lines += ["", "## Outside autonomous modification authority", ""] + \
+        [f"- `{x}`" for x in reg["outside_autonomous_authority"]]
     return "\n".join(lines) + "\n"

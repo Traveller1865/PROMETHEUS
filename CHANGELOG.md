@@ -1,5 +1,51 @@
 # Changelog
 
+All notable changes. Versions follow semantic versioning; see `CONTRIBUTING.md` for the release process.
+
+## [0.2.0] — 2026-12-05 — Cognitive activation (Directive 002)
+
+### Added
+- **Models:** Ollama provider rewritten for real models: explicit `num_ctx`/`num_predict`, seed, `keep_alive`,
+  optional `think`, retries, classified errors (`unavailable`, `model_not_found`, `timeout`), truncation and cut-off
+  warnings. Contract-tested against a fake Ollama server. **Not yet run against real Ollama.**
+- Per-role model routing (`RoutedProvider`; roles understand/plan/critique/reflect_failure/lessons/
+  propose_improvement), persisted and audited; `PROMETHEUS_MODEL_ROUTING`; `/api/settings/model-routing`.
+- Hardware assessment and model catalog with recommendations (`python -m prometheus hardware`, `/api/hardware`).
+- **Capability registry** derived from live state (`/api/capabilities`, `docs/CAPABILITY_REGISTRY.md`), injected into
+  prompts as a self-model (available tools with argument schemas and limitations, unavailable capabilities, what
+  needs approval).
+- **Learning protocol:** structured experience records (`experiences` table, `/api/experiences`); memory policy
+  (verified facts vs. unvalidated model reflections; working memory deleted at conclusion); quote-verified durable
+  operator facts.
+- **Failure attribution** (model / architecture / environment / ambiguous) for every objective.
+- Planner observations: `replan_after` tasks feed their outputs back into re-planning.
+- **Cognitive curriculum** `evals/curriculum/cognitive_v1.json` (E001–E008) with independent graders, fault
+  injection, reuse measurement and dimension scores (`python -m prometheus curriculum`). Mock floor recorded in
+  `docs/results/`.
+- **Self-improvement preparation:** read-only `source_list`/`source_read` tools; `propose_code_change` tool and
+  `/api/evolution/patches`. Code proposals are refused on Level 0 paths, evaluated only on operator request
+  (sandboxed baseline, regression suite and benchmark; static security review) and promoted only with human
+  approval, with revert-based rollback. Recurring-failure hypotheses at `/api/evolution/hypotheses`.
+- CLI: `curriculum`, `hardware`, `capabilities`, `ollama-check`.
+- CI workflow (`regression-tests`): integrity verification and the full test suite on every PR and on pushes to main.
+- Docs: COGNITIVE_BASELINE, COGNITIVE_CURRICULUM, MODEL_EVALUATION, CAPABILITY_REGISTRY, LEARNING_PROTOCOL,
+  CONTRIBUTING.
+
+### Changed
+- Level 0 now also covers `prometheus/evaluation/`, `.github/` and `pyproject.toml` (graders and deployment controls
+  are outside autonomous authority).
+- Workflow prompts (Level 2) rewritten for real models (version 2): tool rules, input conventions, a
+  write-then-test pattern, skill reuse, honest infeasibility with a path forward, durable facts with quotes.
+- Tools carry version, dependencies, limitations and validation status.
+- Sandbox: hiding happens before the workspace is bound, and the workspace is bound through a file descriptor.
+  The CPU limit follows the per-call timeout, and a loopback interface private to the namespace is brought up (host
+  services on 127.0.0.1 stay unreachable, which is tested). As a result, the full regression suite runs inside the
+  sandbox (nested) for patch evaluation.
+
+### Fixed
+- `Runtime.set_provider` discarded the given provider instance and rebuilt a default one.
+- Ollama prompts were silently truncated by Ollama's small default context window.
+
 ## [0.1.0] — 2026-12-05 — Foundation
 
 ### Added

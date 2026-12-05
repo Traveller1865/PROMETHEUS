@@ -84,3 +84,29 @@ def test_environment_is_scrubbed(tmp_path, monkeypatch):
     ws.mkdir()
     r = _run(sb, ws, "import os; print(sorted(k for k in os.environ if 'SECRET' in k or 'PROXY' in k.upper()))")
     assert r.stdout.strip() == "[]"
+
+
+@needs_sandbox
+def test_private_loopback_cannot_reach_host_services(tmp_path):
+    """Sandboxed code may use its own namespace loopback, but host services on 127.0.0.1
+    (Mission Control API, Ollama) must stay unreachable."""
+    import socket
+    host = socket.socket()
+    host.bind(("127.0.0.1", 0))
+    host.listen()
+    port = host.getsockname()[1]
+    sb, _ = _sb(tmp_path)
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    code = f"""
+import socket
+own = socket.socket(); own.bind(('127.0.0.1', 0)); own.listen()
+socket.create_connection(own.getsockname(), timeout=2); print('own-loopback-ok')
+try:
+    socket.create_connection(('127.0.0.1', {port}), timeout=2); print('HOST-REACHED')
+except OSError: print('host-unreachable')
+"""
+    r = _run(sb, ws, code)
+    host.close()
+    assert r.exit_code == 0, r.stderr
+    assert r.stdout.split() == ["own-loopback-ok", "host-unreachable"]

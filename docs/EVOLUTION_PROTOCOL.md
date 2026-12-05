@@ -37,7 +37,37 @@ exists because the mock is simple. With a real model, the same pipeline might fi
 comparison would then reject the change. The value demonstrated is the *mechanism*: evidence → proposal →
 isolated experiment → independent evaluation → human-gated promotion → rollback.
 
-## Extending to Level 1 (future)
-Required before allowing code changes: candidate unit tests run in the sandbox (not the host), a per-experiment
-resource budget, a static diff policy (no new imports of `subprocess/os/socket` without approval), and review UI
-for code diffs. See Roadmap V0.3.
+## Level 1 code proposals (V0.2)
+
+PROMETHEUS may **inspect** its own source (`source_list`, `source_read`: read-only; `.git`, runtime data and
+secret-like files refused) and **propose** code changes. It cannot apply them.
+
+```
+agent: propose_code_change(diff)  or  operator: POST /api/evolution/patches
+   │  any Level 0 path (config/, governance/, evaluation/, tests/protected/, evals/, .github/, pyproject.toml)?
+   ├─ yes → refused_by_governance (audited), nothing applied or evaluated
+   └─ no  → proposed + approval request "evaluate_patch"
+operator: POST /api/evolution/patches/{id}/evaluate
+   worktree at HEAD → baseline benchmark (sandbox) → git apply → Level 0 re-check on the actual commit
+   → regression suite (sandbox) → candidate benchmark (sandbox) → comparison + static security review
+   ├─ tests fail or benchmark regresses → rejected_by_evaluation (branch deleted)
+   └─ otherwise → awaiting_approval (human sees diff, test output, deltas, security flags)
+operator: approve → git merge --no-ff (promoted)  |  reject  |  rollback → git revert
+```
+
+Invariants (tested in `tests/unit/test_evolution_prep.py`): the live tree and `HEAD` do not change before approval;
+Level 0 changes are refused at submission and again after `git apply`; a patch that fails the tests never reaches
+approval; rollback restores the previous behaviour. The AI-written code runs only inside the namespace sandbox,
+and the whole regression suite runs there (nested sandboxes supported).
+
+Evaluation sandbox: the same namespace isolation as objective code (no network except a private loopback,
+read-only system and project, hidden home and data). The workspace is `experiments/<id>/` holding the worktree
+(`wt/`), a scratch dir (`tmp/`), the runner and a copy of the live suite. Address space is 4 GB (a test suite, not
+a script), and the CPU limit equals the wall-clock limit (30 min for tests).
+
+Not permitted at this stage: automatic evaluation without an operator request, automatic promotion of any change,
+and changes to governance, evaluation criteria, credentials or deployment controls.
+
+## Still future
+A per-experiment resource budget, a review UI for code diffs (backlog B7), and statistical comparison over repeated
+runs for non-deterministic models (B2).
