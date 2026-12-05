@@ -1,0 +1,27 @@
+name: regression-tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  regression-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # Ubuntu 24.04 restricts unprivileged user namespaces via AppArmor; the
+      # PROMETHEUS namespace sandbox needs them (otherwise sandbox tests skip and
+      # the protected benchmark cannot execute code).
+      - name: Allow unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: Install
+        run: pip install -e ".[dev]"
+      - name: Verify protected-file seal
+        run: python -m prometheus integrity --verify
+      - name: Regression suite (unit, protected, experiments, curriculum framework)
+        run: python -m pytest -p no:cacheprovider

@@ -50,5 +50,5 @@ evolution_promotion = true
 [mutability]
 # Level 0: human only. Level 2: AI may develop and experiment (promotion still needs approval in V0.1).
 # Everything else under prometheus/ is Level 1: AI may propose, human approval required.
-level0 = ["config/", "prometheus/governance/", "tests/protected/", "evals/"]
+level0 = ["config/", "prometheus/governance/", "prometheus/evaluation/", "tests/protected/", "evals/"]
 level2 = ["prometheus/workflows/"]

@@ -168,6 +168,14 @@ CREATE TABLE IF NOT EXISTS approvals (
     note TEXT
 );
 
+CREATE TABLE IF NOT EXISTS experiences (
+    id TEXT PRIMARY KEY,
+    objective_id TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    record TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS experiments (
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL,

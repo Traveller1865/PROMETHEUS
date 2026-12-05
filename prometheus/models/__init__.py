@@ -3,6 +3,7 @@
 from .base import ModelError, ModelProvider, ModelRequest, ModelResponse, ModelUsage
 from .mock import MockProvider
 from .ollama import OllamaProvider
+from .routing import ROLES, RoutedProvider, provider_from_spec, validate_routing
 
 
 def make_provider(name: str, *, ollama_model: str = "llama3.1:8b",
@@ -14,5 +15,13 @@ def make_provider(name: str, *, ollama_model: str = "llama3.1:8b",
     raise ValueError(f"unknown model provider '{name}'")
 
 
-__all__ = ["ModelError", "ModelProvider", "ModelRequest", "ModelResponse", "ModelUsage", "MockProvider",
+def make_from_routing(routing: dict) -> ModelProvider:
+    """A single-model routing collapses to that provider; otherwise a RoutedProvider."""
+    if not routing.get("roles"):
+        return provider_from_spec(routing["default"])
+    return RoutedProvider(routing)
+
+
+__all__ = ["ROLES", "RoutedProvider", "make_from_routing", "provider_from_spec", "validate_routing",
+           "ModelError", "ModelProvider", "ModelRequest", "ModelResponse", "ModelUsage", "MockProvider",
            "OllamaProvider", "make_provider"]

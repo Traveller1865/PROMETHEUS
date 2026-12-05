@@ -10,6 +10,7 @@ at any point and resumed (see recover()).
 
 from __future__ import annotations
 
+import re
 import time
 from typing import Callable
 
@@ -21,6 +22,9 @@ from ..governance import EmergencyStopped
 from ..runtime import Runtime
 from ..schemas import (TERMINAL_STATUSES, Counters, ObjectiveCreate, ObjectiveStatus, Phase, Plan, SuccessCheck,
                        TaskStatus)
+from ..capabilities import self_model
+from ..learning import build_record
+from ..learning import persist as persist_record
 from .store import ObjectiveStore
 
 S = ObjectiveStatus
@@ -35,6 +39,7 @@ class Orchestrator:
         self.rt = rt
         self.store = ObjectiveStore(rt.db)
         self.fault_hook = fault_hook
+        self._last_context_ids: list[str] = []
 
     # ============================================================ operator API
     def submit(self, spec: ObjectiveCreate, actor: str = "operator") -> str:
@@ -142,22 +147,52 @@ class Orchestrator:
     # ----------------------------------------------------------------- phases
     def _phase_understand(self, obj, c, limits):
         cog = self._cog()
-        analysis, _ = cog.understand(self._context(obj), obj["id"])
+        ctx = self._context(obj)
+        analysis, _ = cog.understand(ctx, obj["id"])
         self.store.update(obj["id"], analysis=analysis.model_dump())
         self._decision(obj["id"], "decision.understand",
-                       f"Understood as '{analysis.intent}': {analysis.summary[:160]}", analysis.model_dump())
+                       f"Understood as '{analysis.intent}': {analysis.summary[:160]}",
+                       analysis.model_dump() | {"context_memory_ids": self._last_context_ids})
         self.rt.memory.add("working", "Objective analysis", analysis.model_dump_json(), source="model",
                            trust="generated", objective_id=obj["id"])
+        self._store_durable_facts(obj, analysis)
         if not analysis.feasible:
             reason = analysis.reason_if_infeasible or ("missing information: " + "; ".join(analysis.missing_information))
+            if analysis.capability_gaps:
+                reason += " | Capability gaps: " + "; ".join(analysis.capability_gaps)
+            if analysis.proposed_path_forward:
+                reason += " | Proposed path forward: " + analysis.proposed_path_forward
             self._escalate(self.store.get(obj["id"]), reason, c, limits)
             return
         self.store.update(obj["id"], phase=Phase.plan.value)
 
+    def _store_durable_facts(self, obj, analysis) -> None:
+        """Operator-stated facts become memory only if the quoted words really appear in the operator's text."""
+        def norm(t: str) -> str:
+            return re.sub(r"[^a-z0-9]+", " ", t.lower()).strip()
+        text = norm(obj["description"])
+        known = {m["content"] for m in self.rt.memory.list("preference", limit=500)}
+        for f in analysis.durable_facts:
+            quote = norm(f.verbatim_quote)
+            if len(quote) >= 4 and quote in text:
+                content = f'{f.statement} (operator said: "{f.verbatim_quote.strip()}")'
+                if content in known:
+                    continue
+                self.rt.memory.add("preference", f.statement[:80], content,
+                                   source="operator statement (extracted; quote verified)", trust="operator",
+                                   objective_id=obj["id"], validation_status="validated", tags=["durable_fact"])
+                self.rt.audit.record("agent", "memory.fact_stored", f"Remembered: {f.statement[:150]}",
+                                     objective_id=obj["id"], data=f.model_dump())
+            else:
+                self.rt.audit.record("governor", "memory.fact_rejected",
+                                     f"Rejected unverifiable fact (quote not in operator text): {f.statement[:120]}",
+                                     objective_id=obj["id"], data=f.model_dump())
+
     def _phase_plan(self, obj, c, limits):
         cog, oid = self._cog(), obj["id"]
         ctx = self._context(obj) | {"analysis": obj["analysis"],
-                                    "feedback": (obj["plan"] or {}).get("feedback", [])}
+                                    "feedback": (obj["plan"] or {}).get("feedback", []),
+                                    "observations": self._observations(oid)}
         allowed = self.rt.governor.allowed_tools(obj["authorized_capabilities"])
         plan, _ = cog.plan(ctx, oid)
         problems = validate_plan(plan, allowed, set(self.rt.tools))
@@ -187,7 +222,7 @@ class Orchestrator:
                                 "workflow": {"name": workflow.get("name"), "version": workflow.get("version")}})
         self._decision(oid, "decision.plan", f"Plan v{version}: {len(plan.tasks)} tasks. {plan.rationale[:160]}",
                        {"version": version, "tasks": [t.key + ':' + t.tool for t in plan.tasks],
-                        "reuses_skills": plan.reuses_skills})
+                        "reuses_skills": plan.reuses_skills, "context_memory_ids": self._last_context_ids})
 
     def _phase_execute(self, obj, c, limits):
         oid = obj["id"]
@@ -220,6 +255,14 @@ class Orchestrator:
             self.store.update_task(task["id"], status=TaskStatus.succeeded.value, result=_compact(result.output),
                                    error=None, finished_at=now())
             c.consecutive_failures = 0
+            spec = next((t for t in ((obj["plan"] or {}).get("plan") or {}).get("tasks", [])
+                         if t["key"] == task["key"]), {})
+            if spec.get("replan_after") and c.replans < limits["max_replans"]:
+                c.replans += 1
+                self.store.update(oid, phase=Phase.plan.value, plan=self._plan_record(obj, feedback=[
+                    f"Task {task['key']} ({task['tool']}) completed; its output is in observations. Plan the "
+                    f"remaining work. Do not repeat completed tasks."]))
+                self._decision(oid, "decision.observe", f"Re-planning after observing output of {task['key']}", {})
             return
         c.errors += 1
         c.consecutive_failures += 1
@@ -304,34 +347,30 @@ class Orchestrator:
 
     # --------------------------------------------------------------- learning
     def _learn(self, obj, outcome: str, c: Counters) -> None:
+        """Build the experience record (facts), ask the model to reflect (interpretations), persist per policy."""
         oid = obj["id"]
         obj = self.store.get(oid)
-        failures = [loads(e["data"]) for e in reversed(self.rt.audit.entries(oid, event_prefix="decision.recovery"))]
-        reused = (obj["plan"] or {}).get("plan", {}).get("reuses_skills", []) if obj["plan"] else []
-        intent = (obj["analysis"] or {}).get("intent", "unknown")
-        n_tasks = len((obj["plan"] or {}).get("plan", {}).get("tasks", [])) if obj["plan"] else 0
-        facts = {"objective": obj["description"], "intent": intent, "outcome": outcome,
-                 "evaluation": obj["evaluation"], "failures": failures, "reused_skills": reused,
-                 "task_count": n_tasks, "status_reason": obj["status_reason"],
-                 "usage": {k: getattr(c, k) for k in ("tool_calls", "model_calls", "errors", "retries", "replans")}}
-        # Episodic memory: facts observed by deterministic code -> trust 'verified'.
-        self.rt.memory.add("episodic", f"[{outcome}] {obj['title']}", dumps(facts), source="orchestrator",
-                           trust="verified", objective_id=oid, validation_status="validated",
-                           tags=[intent, outcome] + [f"skill:{s}" for s in reused])
+        record = build_record(self.rt, obj, outcome, None)
+        reflection = None
         workflow = self.rt.load_workflow()
-        if outcome == "completed" and not workflow.get("lessons_on_success", True) and not failures:
-            return
-        if c.model_calls - c.model_calls_base >= self.rt.governor.effective_limits(obj["budget"])["max_model_calls"]:
-            return
-        try:
-            lessons, _ = self._cog().lessons(facts, oid)
-        except CognitionError:
-            return
-        self.store.update(oid, lessons=lessons.model_dump())
-        for lesson in lessons.lessons:
-            # Model-generated lessons are stored as unvalidated 'generated' knowledge.
-            self.rt.memory.add("semantic", lesson[:80], lesson, source=f"model:{self.rt.provider.name}",
-                               trust="generated", confidence=0.5, objective_id=oid, tags=[intent, "lesson"])
+        wants = outcome != "completed" or workflow.get("lessons_on_success", True) or record.errors
+        budget_left = c.model_calls - c.model_calls_base < self.rt.governor.effective_limits(obj["budget"])["max_model_calls"]
+        if wants and budget_left:
+            facts = {"objective": obj["description"], "intent": record.intent, "outcome": outcome,
+                     "status_reason": record.status_reason, "strategy": record.strategy,
+                     "tools_used": record.tools_used, "evaluation": record.results, "errors": record.errors,
+                     "failures": record.recoveries, "inefficiencies_observed": record.inefficiencies,
+                     "reused_skills": record.strategy["reused_skills"],
+                     "task_count": len(((obj["plan"] or {}).get("plan") or {}).get("tasks", [])),
+                     "usage": record.usage}
+            try:
+                lessons, _ = self._cog().lessons(facts, oid)
+                reflection = lessons.model_dump()
+                self.store.update(oid, lessons=reflection)
+            except CognitionError:
+                reflection = None
+        record = build_record(self.rt, self.store.get(oid), outcome, reflection)
+        persist_record(self.rt, record)
 
     # ------------------------------------------------------------- escalation
     def _escalate(self, obj, reason: str, c: Counters, limits: dict) -> None:
@@ -398,19 +437,40 @@ class Orchestrator:
         ws = self.rt.workspace(obj["id"])
         inputs = sorted(p.relative_to(ws).as_posix() for p in (ws / "inputs").glob("*")) if (ws / "inputs").is_dir() else []
         n = self.rt.load_workflow().get("max_context_memories", 6)
-        mems = self.rt.memory.search(obj["description"], kinds=["episodic", "semantic", "procedural"], limit=n)
+        mems = self.rt.memory.search(obj["description"], kinds=["episodic", "semantic", "procedural"], limit=n * 2)
         prefs = self.rt.memory.list("preference", limit=20)
-        allowed = self.rt.governor.allowed_tools(obj["authorized_capabilities"])
+        self._last_context_ids = [m["id"] for m in mems] + [p["id"] for p in prefs]
+
+        def brief(m):
+            return {"title": m["title"], "content": m["content"][:600], "trust": m["trust"]}
+        experience = [brief(m) for m in mems if m["kind"] == "episodic"][:n]
+        knowledge = [brief(m) for m in mems if m["kind"] in ("semantic", "procedural")
+                     and m["validation_status"] == "validated"][:n]
+        hypotheses = [brief(m) for m in mems if m["kind"] == "semantic"
+                      and m["validation_status"] == "unvalidated"][: max(2, n // 2)]
+        model = self_model(self.rt, obj["authorized_capabilities"])
+        model.pop("approved_skills", None)  # relevance-ranked list below
         return {
             "objective": {"description": obj["description"], "success_criteria": obj["success_criteria"],
                           "constraints": obj["constraints"]},
             "input_files": inputs,
             "operator_preferences": [p["content"] for p in prefs],
-            "relevant_memories": [{"kind": m["kind"], "title": m["title"], "content": m["content"][:600],
-                                   "trust": m["trust"], "validation": m["validation_status"]} for m in mems],
+            "capabilities": model,
             "approved_skills": self._skills_brief(obj["description"]),
-            "allowed_tools": [{"name": t, "description": self.rt.tools[t].description} for t in allowed],
+            "relevant_experience": experience,
+            "validated_knowledge": knowledge,
+            "unverified_hypotheses": hypotheses,
         }
+
+    def _observations(self, oid: str) -> list[dict]:
+        out = []
+        for t in self.store.tasks(oid):
+            if t["status"] != TaskStatus.succeeded.value:
+                continue
+            args = {k: (v[:120] + "..." if isinstance(v, str) and len(v) > 120 else v) for k, v in t["args"].items()}
+            out.append({"task": t["key"], "plan_version": t["plan_version"], "tool": t["tool"], "args": args,
+                        "output": dumps(t["result"])[:1500]})
+        return out[-12:]
 
     def _plan_record(self, obj: dict, feedback: list[str]) -> dict:
         rec = dict(obj["plan"] or {"version": 0})
