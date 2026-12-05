@@ -1,0 +1,83 @@
+"""Composition root: builds and wires all engines for one PROMETHEUS instance."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+from .config import Settings
+from .db import Database
+from .execution import Approvals, Sandbox, ToolExecutor, builtin_tools, select_sandbox
+from .execution.tools import Tool
+from .governance import AuditLog, Governor, Policy, load_policy
+from .memory import MemoryStore, SkillLibrary
+from .models import ModelProvider, make_provider
+
+
+@dataclass
+class Runtime:
+    settings: Settings
+    db: Database
+    audit: AuditLog
+    policy: Policy
+    governor: Governor
+    memory: MemoryStore
+    skills: SkillLibrary
+    approvals: Approvals
+    tools: dict[str, Tool]
+    executor: ToolExecutor
+    sandbox: Sandbox | None
+    provider: ModelProvider
+    integrity_ok: bool
+    integrity_problems: list[str]
+
+    def workspace(self, objective_id: str) -> Path:
+        p = self.settings.workspaces_dir / objective_id
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+
+    def load_workflow(self) -> dict:
+        return json.loads(Path(self.settings.workflow_path).read_text())
+
+    def set_provider(self, provider: ModelProvider) -> None:
+        self.provider = provider
+        self.db.set_state("model_provider", json.dumps(provider.describe()))
+        self.audit.record("operator", "settings.model_changed", f"Model provider set to {provider.name}:{provider.model}")
+
+    def sandbox_info(self) -> dict:
+        if self.sandbox is None:
+            return {"backend": None, "isolation": "NONE AVAILABLE - code execution refused"}
+        return {"backend": self.sandbox.name, "isolation": self.sandbox.isolation}
+
+
+def build_runtime(settings: Settings | None = None, provider: ModelProvider | None = None) -> Runtime:
+    settings = settings or Settings()
+    settings.ensure_dirs()
+    db = Database(settings.db_path)
+    audit = AuditLog(db)
+    policy = load_policy(Path(settings.governance_path))
+    governor = Governor(policy, db, audit, settings.project_root)
+    ok, problems = True, []
+    if settings.check_integrity:
+        ok, problems = governor.check_integrity(actor="system")
+    sandbox = select_sandbox(policy.sandbox, settings.project_root, hidden=[settings.home], tracker=governor)
+    if provider is None:
+        saved = db.get_state("model_provider")
+        if saved:
+            d = json.loads(saved)
+            provider = make_provider(d["provider"], ollama_model=d.get("model") or settings.ollama_model,
+                                     ollama_url=settings.ollama_url)
+        else:
+            provider = make_provider(settings.model_provider, ollama_model=settings.ollama_model,
+                                     ollama_url=settings.ollama_url)
+    memory, skills = MemoryStore(db), SkillLibrary(db)
+    approvals = Approvals(db, audit)
+    tools = builtin_tools()
+    executor = ToolExecutor(db, governor, audit, tools)
+    rt = Runtime(settings, db, audit, policy, governor, memory, skills, approvals, tools, executor, sandbox,
+                 provider, ok, problems)
+    audit.record("system", "system.startup",
+                 f"Runtime started (sandbox={rt.sandbox_info()['backend']}, model={provider.name}:{provider.model}, "
+                 f"integrity={'ok' if ok else 'FAILED'})")
+    return rt

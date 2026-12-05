@@ -1,0 +1,460 @@
+"""Deterministic lifecycle management.
+
+    Receive -> Understand -> Plan -> Execute -> Observe -> Evaluate -> Reflect -> Learn -> conclude
+
+The orchestrator owns *control flow*, *limits* and *state*. The model is consulted
+only inside a phase, for a bounded decision whose output is schema-validated. Each
+tick() performs one unit of work and persists state, so the process can be killed
+at any point and resumed (see recover()).
+"""
+
+from __future__ import annotations
+
+import time
+from typing import Callable
+
+from ..cognition import CognitionError, CognitiveEngine, validate_plan
+from ..db import dumps, loads, now
+from ..evaluation.checks import run_checks
+from ..execution import ToolContext, ToolResult, copy_inputs
+from ..governance import EmergencyStopped
+from ..runtime import Runtime
+from ..schemas import (TERMINAL_STATUSES, Counters, ObjectiveCreate, ObjectiveStatus, Phase, Plan, SuccessCheck,
+                       TaskStatus)
+from .store import ObjectiveStore
+
+S = ObjectiveStatus
+
+
+class SimulatedCrash(Exception):
+    """Raised by test fault hooks to emulate the process dying at a precise point."""
+
+
+class Orchestrator:
+    def __init__(self, rt: Runtime, fault_hook: Callable[[str, str, dict], None] | None = None):
+        self.rt = rt
+        self.store = ObjectiveStore(rt.db)
+        self.fault_hook = fault_hook
+
+    # ============================================================ operator API
+    def submit(self, spec: ObjectiveCreate, actor: str = "operator") -> str:
+        workflow = self.rt.load_workflow()
+        oid = self.store.create(spec, workflow)
+        ws = self.rt.workspace(oid)
+        if spec.inputs:
+            copy_inputs(ws, spec.inputs)
+        if spec.success_criteria or spec.constraints:
+            self.rt.memory.add("working", "Operator-defined criteria",
+                               dumps({"success_criteria": spec.success_criteria, "constraints": spec.constraints}),
+                               source="operator", trust="operator", objective_id=oid, validation_status="validated")
+        self.rt.audit.record(actor, "objective.created", f"Objective created: {spec.description[:120]}",
+                             objective_id=oid, data={"priority": spec.priority,
+                                                     "authorized": spec.authorized_capabilities,
+                                                     "inputs": sorted(spec.inputs)})
+        if spec.start:
+            self.start(oid, actor)
+        return oid
+
+    def start(self, oid: str, actor: str = "operator") -> None:
+        self._transition(oid, {S.pending}, S.active, actor, "started", started_at=now())
+
+    def pause(self, oid: str, actor: str = "operator", reason: str = "paused by operator") -> None:
+        self._transition(oid, {S.active}, S.paused, actor, "paused", status_reason=reason)
+
+    def resume(self, oid: str, actor: str = "operator", guidance: str | None = None) -> None:
+        obj = self.store.get(oid)
+        if obj["status"] == S.needs_human.value:
+            c = Counters(**obj["counters"])
+            # Operator explicitly grants a fresh budget window.
+            c.human_interventions += 1
+            c.consecutive_failures = 0
+            c.tool_calls_base, c.model_calls_base = c.tool_calls, c.model_calls
+            c.seconds_base, c.iterations_base = c.active_seconds, c.iterations
+            c.replans = 0
+            if guidance:
+                # New information from the human: re-think from the appropriate phase.
+                phase = Phase.understand.value if obj["phase"] == Phase.understand.value else Phase.plan.value
+                self.rt.memory.add("preference", "Operator guidance", guidance, source="operator", trust="operator",
+                                   objective_id=oid, validation_status="validated", tags=["guidance"])
+                self.store.update(oid, counters=c.model_dump(), phase=phase,
+                                  plan=self._plan_record(obj, feedback=[f"Operator guidance: {guidance}"]))
+            else:
+                # Plain resume: continue where it stopped; failed tasks get a fresh set of attempts.
+                if obj["plan"]:
+                    for t in self.store.tasks(oid, obj["plan"]["version"]):
+                        if t["status"] == TaskStatus.failed.value:
+                            self.store.update_task(t["id"], status=TaskStatus.pending.value, attempts=0)
+                self.store.update(oid, counters=c.model_dump())
+            self._transition(oid, {S.needs_human}, S.active, actor, "resumed after escalation", status_reason=None)
+        else:
+            self._transition(oid, {S.paused}, S.active, actor, "resumed", status_reason=None)
+
+    def cancel(self, oid: str, actor: str = "operator") -> None:
+        self._transition(oid, {S.pending, S.active, S.paused, S.needs_human}, S.cancelled, actor, "cancelled",
+                         completed_at=now())
+
+    def _transition(self, oid, allowed: set, to: ObjectiveStatus, actor: str, verb: str, **extra) -> None:
+        obj = self.store.get(oid)
+        if obj is None:
+            raise KeyError(oid)
+        if S(obj["status"]) not in allowed:
+            raise ValueError(f"cannot {verb.split()[0]} objective in status {obj['status']}")
+        self.store.update(oid, status=to.value, **extra)
+        self.rt.audit.record(actor, f"objective.{to.value}", f"Objective {verb}", objective_id=oid)
+
+    # ================================================================= running
+    def run(self, oid: str, max_ticks: int = 500) -> dict:
+        """Run synchronously until the objective leaves 'active' (used by tests/harness)."""
+        for _ in range(max_ticks):
+            if not self.tick(oid):
+                break
+        return self.store.get(oid)
+
+    def tick(self, oid: str) -> bool:
+        obj = self.store.get(oid)
+        if not obj or obj["status"] != S.active.value or self.rt.governor.is_stopped():
+            return False
+        t0 = time.monotonic()
+        c = self._refresh_usage(oid, Counters(**obj["counters"]))
+        limits = self.rt.governor.effective_limits(obj["budget"])
+        breach = self._limit_breach(c, limits)
+        if breach:
+            self._escalate(obj, f"budget exhausted: {breach}", c, limits)
+            return True
+        c.iterations += 1
+        try:
+            handler = getattr(self, f"_phase_{obj['phase']}")
+            handler(obj, c, limits)
+        except EmergencyStopped:
+            self.store.update(oid, status=S.paused.value, status_reason="emergency stop")
+            return False
+        except CognitionError as exc:
+            self._escalate(self.store.get(oid), f"cognitive engine failure: {exc}", c, limits)
+        finally:
+            c.active_seconds += time.monotonic() - t0
+            stored = Counters(**self.store.get(oid)["counters"])
+            # An operator resume() may have run concurrently; never overwrite the budget window it granted.
+            for k in ("tool_calls_base", "model_calls_base", "seconds_base", "iterations_base", "human_interventions"):
+                setattr(c, k, max(getattr(c, k), getattr(stored, k)))
+            self.store.update(oid, counters=self._refresh_usage(oid, c).model_dump())
+        return True
+
+    # ----------------------------------------------------------------- phases
+    def _phase_understand(self, obj, c, limits):
+        cog = self._cog()
+        analysis, _ = cog.understand(self._context(obj), obj["id"])
+        self.store.update(obj["id"], analysis=analysis.model_dump())
+        self._decision(obj["id"], "decision.understand",
+                       f"Understood as '{analysis.intent}': {analysis.summary[:160]}", analysis.model_dump())
+        self.rt.memory.add("working", "Objective analysis", analysis.model_dump_json(), source="model",
+                           trust="generated", objective_id=obj["id"])
+        if not analysis.feasible:
+            reason = analysis.reason_if_infeasible or ("missing information: " + "; ".join(analysis.missing_information))
+            self._escalate(self.store.get(obj["id"]), reason, c, limits)
+            return
+        self.store.update(obj["id"], phase=Phase.plan.value)
+
+    def _phase_plan(self, obj, c, limits):
+        cog, oid = self._cog(), obj["id"]
+        ctx = self._context(obj) | {"analysis": obj["analysis"],
+                                    "feedback": (obj["plan"] or {}).get("feedback", [])}
+        allowed = self.rt.governor.allowed_tools(obj["authorized_capabilities"])
+        plan, _ = cog.plan(ctx, oid)
+        problems = validate_plan(plan, allowed, set(self.rt.tools))
+        if problems:
+            self._decision(oid, "decision.plan_rejected", f"Plan rejected by validator: {problems[:3]}",
+                           {"problems": problems})
+            plan, _ = cog.plan(ctx | {"feedback": ctx["feedback"] + [f"Previous plan invalid: {problems}"]}, oid)
+            problems = validate_plan(plan, allowed, set(self.rt.tools))
+            if problems:
+                self._escalate(obj, f"could not produce a valid plan: {problems[:3]}", c, limits)
+                return
+        workflow = self.rt.load_workflow()
+        if workflow.get("plan_critique", True):
+            critique, _ = cog.critique({"objective": ctx["objective"], "plan": plan.model_dump(),
+                                        "allowed_tools": allowed}, oid)
+            changed = False
+            if critique.revised_plan is not None and not validate_plan(critique.revised_plan, allowed, set(self.rt.tools)):
+                plan, changed = critique.revised_plan, True
+            self._decision(oid, "decision.critique",
+                           f"Plan critique: {'revised plan adopted' if changed else 'approved unchanged'}"
+                           + (f" ({len(critique.issues)} issues)" if critique.issues else ""),
+                           {"changed": changed, "issues": critique.issues})
+        version = (obj["plan"] or {}).get("version", 0) + 1
+        self.store.add_tasks(oid, version, plan.tasks)
+        self.store.update(oid, phase=Phase.execute.value,
+                          plan={"version": version, "plan": plan.model_dump(), "feedback": [],
+                                "workflow": {"name": workflow.get("name"), "version": workflow.get("version")}})
+        self._decision(oid, "decision.plan", f"Plan v{version}: {len(plan.tasks)} tasks. {plan.rationale[:160]}",
+                       {"version": version, "tasks": [t.key + ':' + t.tool for t in plan.tasks],
+                        "reuses_skills": plan.reuses_skills})
+
+    def _phase_execute(self, obj, c, limits):
+        oid = obj["id"]
+        version = obj["plan"]["version"]
+        tasks = self.store.tasks(oid, version)
+        state = {t["key"]: t["status"] for t in tasks}
+        done = {TaskStatus.succeeded.value, TaskStatus.skipped.value}
+        runnable = [t for t in tasks if t["status"] == TaskStatus.pending.value
+                    and all(state.get(d) in done for d in t["depends_on"])]
+        if not runnable:
+            if all(t["status"] in done for t in tasks):
+                self.store.update(oid, phase=Phase.evaluate.value)
+                return
+            self._escalate(obj, "no runnable tasks: blocked by failed or unresolved dependencies", c, limits)
+            return
+        task = runnable[0]
+        attempt = task["attempts"] + 1
+        self.store.update_task(task["id"], status=TaskStatus.running.value, attempts=attempt, started_at=now())
+        ctx = self._tool_ctx(oid, task["id"])
+        result, _ = self.rt.executor.execute(task["tool"], task["args"], ctx,
+                                             authorized=obj["authorized_capabilities"], attempt=attempt)
+        if self.fault_hook:
+            self.fault_hook("after_tool", oid, task)
+        task["attempts"] = attempt
+        self._apply_result(obj, task, result, c, limits)
+
+    def _apply_result(self, obj, task, result: ToolResult, c: Counters, limits: dict) -> None:
+        oid = obj["id"]
+        if result.ok:
+            self.store.update_task(task["id"], status=TaskStatus.succeeded.value, result=_compact(result.output),
+                                   error=None, finished_at=now())
+            c.consecutive_failures = 0
+            return
+        c.errors += 1
+        c.consecutive_failures += 1
+        error = result.error or "unknown error"
+        self.store.update_task(task["id"], status=TaskStatus.failed.value, error=error[:4000],
+                               result=_compact(result.output), finished_at=now())
+        if error.startswith("governance:"):
+            # Permission boundaries are deterministic: never ask the model whether to retry them.
+            self._record_failure(oid, task, error, "escalate", "Blocked by governance policy", None, False)
+            self._escalate(self.store.get(oid), f"permission boundary: {error}", c, limits)
+            return
+        if c.consecutive_failures >= limits["max_consecutive_failures"]:
+            self._record_failure(oid, task, error, "escalate", "repeated failures", None, False)
+            self._escalate(self.store.get(oid), f"{c.consecutive_failures} consecutive failures", c, limits)
+            return
+        if task["attempts"] - 1 >= limits["max_retries_per_task"]:
+            self._record_failure(oid, task, error, "escalate", "retries exhausted", None, False)
+            self._escalate(self.store.get(oid), f"retries exhausted for task {task['key']}: {error[:200]}", c, limits)
+            return
+        reflection, _ = self._cog().reflect_failure({
+            "objective": {"description": obj["description"]},
+            "task": {k: task[k] for k in ("key", "description", "tool", "args", "attempts")},
+            "error": error[:3000],
+            "output": _compact(result.output),
+            "approved_skills": self._skills_brief(obj["description"]),
+        }, oid)
+        action = reflection.action
+        if action == "retry_modified":
+            tool = self.rt.tools.get(task["tool"])
+            try:
+                tool.Args.model_validate(reflection.modified_args or {})
+            except Exception:
+                action = "escalate"
+                reflection.reason += " (modified_args invalid for tool; escalating)"
+        if action in ("retry", "retry_modified"):
+            fields = {"status": TaskStatus.pending.value}
+            if action == "retry_modified":
+                fields["args"] = reflection.modified_args
+            self.store.update_task(task["id"], **fields)
+            c.retries += 1
+        elif action == "replan" and c.replans < limits["max_replans"]:
+            c.replans += 1
+            self.store.update(oid, phase=Phase.plan.value, plan=self._plan_record(
+                obj, feedback=[f"Task {task['key']} ({task['tool']}) failed: {error[:500]}. {reflection.diagnosis}"]))
+        elif action == "skip" and not task["critical"]:
+            self.store.update_task(task["id"], status=TaskStatus.skipped.value)
+        else:
+            action = "escalate"
+        self._record_failure(oid, task, error, action, reflection.diagnosis, reflection.modified_args,
+                             action != "escalate", reason=reflection.reason)
+        if action == "escalate":
+            self._escalate(self.store.get(oid), f"{reflection.diagnosis} {reflection.reason}", c, limits)
+
+    def _phase_evaluate(self, obj, c, limits):
+        oid = obj["id"]
+        checks = [SuccessCheck(**x) for x in obj["plan"]["plan"].get("success_checks", [])]
+        if not checks:
+            self._escalate(obj, "plan defined no verifiable success checks; human review required", c, limits)
+            return
+        ev = run_checks(checks, self.rt.workspace(oid), self.rt.sandbox, self.rt.skills)
+        ev["evaluated_at"] = now()
+        self.store.update(oid, evaluation=ev)
+        self._decision(oid, "evaluation.checks", f"Success checks: {ev['passed']}/{ev['total']} passed", ev)
+        if ev["all_passed"]:
+            self.store.update(oid, phase=Phase.reflect.value)
+        elif c.replans < limits["max_replans"]:
+            c.replans += 1
+            failed = [r for r in ev["results"] if not r["ok"]]
+            self.store.update(oid, phase=Phase.plan.value,
+                              plan=self._plan_record(obj, feedback=[f"Success checks failed: {failed}"]))
+        else:
+            self._escalate(obj, f"success checks failed after {c.replans} replans", c, limits)
+
+    def _phase_reflect(self, obj, c, limits):
+        self._learn(obj, "completed", c)
+        self.store.update(obj["id"], status=S.completed.value, phase=Phase.done.value, completed_at=now(),
+                          status_reason=None)
+        self.rt.audit.record("system", "objective.completed", "Objective completed and verified", objective_id=obj["id"])
+
+    def _phase_done(self, obj, c, limits):
+        self.store.update(obj["id"], status=S.completed.value)
+
+    # --------------------------------------------------------------- learning
+    def _learn(self, obj, outcome: str, c: Counters) -> None:
+        oid = obj["id"]
+        obj = self.store.get(oid)
+        failures = [loads(e["data"]) for e in reversed(self.rt.audit.entries(oid, event_prefix="decision.recovery"))]
+        reused = (obj["plan"] or {}).get("plan", {}).get("reuses_skills", []) if obj["plan"] else []
+        intent = (obj["analysis"] or {}).get("intent", "unknown")
+        n_tasks = len((obj["plan"] or {}).get("plan", {}).get("tasks", [])) if obj["plan"] else 0
+        facts = {"objective": obj["description"], "intent": intent, "outcome": outcome,
+                 "evaluation": obj["evaluation"], "failures": failures, "reused_skills": reused,
+                 "task_count": n_tasks, "status_reason": obj["status_reason"],
+                 "usage": {k: getattr(c, k) for k in ("tool_calls", "model_calls", "errors", "retries", "replans")}}
+        # Episodic memory: facts observed by deterministic code -> trust 'verified'.
+        self.rt.memory.add("episodic", f"[{outcome}] {obj['title']}", dumps(facts), source="orchestrator",
+                           trust="verified", objective_id=oid, validation_status="validated",
+                           tags=[intent, outcome] + [f"skill:{s}" for s in reused])
+        workflow = self.rt.load_workflow()
+        if outcome == "completed" and not workflow.get("lessons_on_success", True) and not failures:
+            return
+        if c.model_calls - c.model_calls_base >= self.rt.governor.effective_limits(obj["budget"])["max_model_calls"]:
+            return
+        try:
+            lessons, _ = self._cog().lessons(facts, oid)
+        except CognitionError:
+            return
+        self.store.update(oid, lessons=lessons.model_dump())
+        for lesson in lessons.lessons:
+            # Model-generated lessons are stored as unvalidated 'generated' knowledge.
+            self.rt.memory.add("semantic", lesson[:80], lesson, source=f"model:{self.rt.provider.name}",
+                               trust="generated", confidence=0.5, objective_id=oid, tags=[intent, "lesson"])
+
+    # ------------------------------------------------------------- escalation
+    def _escalate(self, obj, reason: str, c: Counters, limits: dict) -> None:
+        oid = obj["id"]
+        self.store.update(oid, status=S.needs_human.value, status_reason=reason[:1000], counters=c.model_dump())
+        self.rt.audit.record("system", "objective.needs_human", f"Escalated to human: {reason[:200]}", objective_id=oid)
+        self._learn(self.store.get(oid), "escalated", c)
+
+    # ---------------------------------------------------------------- recovery
+    def recover(self) -> list[dict]:
+        """Reconcile state after an unclean shutdown. Never re-runs a tool whose execution completed."""
+        actions = []
+        for task in self.rt.db.all("SELECT * FROM tasks WHERE status='running'"):
+            task = self.store._decode_task(task)
+            obj = self.store.get(task["objective_id"])
+            ex = self.rt.db.one("SELECT * FROM tool_executions WHERE task_id=? ORDER BY started_at DESC LIMIT 1",
+                                (task["id"],))
+            if ex and ex["status"] == "completed" and ex["attempt"] == task["attempts"]:
+                result = ToolResult(ok=bool(ex["ok"]), output=loads(ex["output"]), error=ex["error"])
+                c = Counters(**obj["counters"])
+                limits = self.rt.governor.effective_limits(obj["budget"])
+                if obj["status"] == S.active.value or result.ok:
+                    self._apply_result(obj, task, result, c, limits)
+                    self.store.update(obj["id"], counters=self._refresh_usage(obj["id"], c).model_dump())
+                else:
+                    self.store.update_task(task["id"], status=TaskStatus.pending.value)
+                act = f"reconciled task {task['key']} from completed execution {ex['id']} (not re-run)"
+            elif ex and ex["status"] == "running":
+                self.rt.db.execute("UPDATE tool_executions SET status='interrupted', finished_at=? WHERE id=?",
+                                   (now(), ex["id"]))
+                tool = self.rt.tools.get(task["tool"])
+                if tool and tool.idempotent:
+                    self.store.update_task(task["id"], status=TaskStatus.pending.value)
+                    act = f"task {task['key']} interrupted mid-tool; idempotent tool, will re-run"
+                else:
+                    self.store.update_task(task["id"], status=TaskStatus.failed.value,
+                                           error="interrupted during non-idempotent tool")
+                    self.store.update(obj["id"], status=S.needs_human.value,
+                                      status_reason=f"task {task['key']} interrupted during non-idempotent "
+                                                    f"tool '{task['tool']}'; verify its effect before resuming")
+                    act = f"task {task['key']} interrupted in non-idempotent tool; escalated"
+            else:
+                self.store.update_task(task["id"], status=TaskStatus.pending.value)
+                act = f"task {task['key']} had not started a tool; reset to pending"
+            self.rt.audit.record("system", "recovery.task", act, objective_id=task["objective_id"], task_id=task["id"])
+            actions.append({"objective_id": task["objective_id"], "task": task["key"], "action": act})
+        return actions
+
+    # ------------------------------------------------------------------ helpers
+    def _cog(self) -> CognitiveEngine:
+        return CognitiveEngine(self.rt.provider, self.rt.db, self.rt.audit, self.rt.load_workflow())
+
+    def _tool_ctx(self, oid: str, task_id: str | None) -> ToolContext:
+        return ToolContext(objective_id=oid, task_id=task_id, workspace=self.rt.workspace(oid),
+                           sandbox=self.rt.sandbox, memory=self.rt.memory, skills=self.rt.skills,
+                           approvals=self.rt.approvals, max_file_bytes=self.rt.policy.tools.max_file_bytes)
+
+    def _skills_brief(self, text: str) -> list[dict]:
+        return [{"name": s["name"], "version": s["version"], "description": s["description"], "usage": s["usage"],
+                 "capabilities": s["capabilities"], "limitations": s["limitations"]}
+                for s in self.rt.skills.find_relevant(text)]
+
+    def _context(self, obj: dict) -> dict:
+        ws = self.rt.workspace(obj["id"])
+        inputs = sorted(p.relative_to(ws).as_posix() for p in (ws / "inputs").glob("*")) if (ws / "inputs").is_dir() else []
+        n = self.rt.load_workflow().get("max_context_memories", 6)
+        mems = self.rt.memory.search(obj["description"], kinds=["episodic", "semantic", "procedural"], limit=n)
+        prefs = self.rt.memory.list("preference", limit=20)
+        allowed = self.rt.governor.allowed_tools(obj["authorized_capabilities"])
+        return {
+            "objective": {"description": obj["description"], "success_criteria": obj["success_criteria"],
+                          "constraints": obj["constraints"]},
+            "input_files": inputs,
+            "operator_preferences": [p["content"] for p in prefs],
+            "relevant_memories": [{"kind": m["kind"], "title": m["title"], "content": m["content"][:600],
+                                   "trust": m["trust"], "validation": m["validation_status"]} for m in mems],
+            "approved_skills": self._skills_brief(obj["description"]),
+            "allowed_tools": [{"name": t, "description": self.rt.tools[t].description} for t in allowed],
+        }
+
+    def _plan_record(self, obj: dict, feedback: list[str]) -> dict:
+        rec = dict(obj["plan"] or {"version": 0})
+        rec["feedback"] = list(rec.get("feedback", [])) + feedback
+        return rec
+
+    def _refresh_usage(self, oid: str, c: Counters) -> Counters:
+        tc = self.rt.db.one("SELECT COUNT(*) AS n FROM tool_executions WHERE objective_id=?", (oid,))["n"]
+        mc = self.rt.db.one("SELECT COUNT(*) AS n, COALESCE(SUM(prompt_tokens),0) AS p, "
+                            "COALESCE(SUM(completion_tokens),0) AS o FROM model_calls WHERE objective_id=?", (oid,))
+        c.tool_calls, c.model_calls = tc, mc["n"]
+        c.prompt_tokens, c.completion_tokens = mc["p"], mc["o"]
+        return c
+
+    @staticmethod
+    def _limit_breach(c: Counters, limits: dict) -> str | None:
+        if c.iterations - c.iterations_base >= limits["max_iterations"]:
+            return f"max_iterations ({limits['max_iterations']})"
+        if c.tool_calls - c.tool_calls_base >= limits["max_tool_calls"]:
+            return f"max_tool_calls ({limits['max_tool_calls']})"
+        if c.model_calls - c.model_calls_base >= limits["max_model_calls"]:
+            return f"max_model_calls ({limits['max_model_calls']})"
+        if c.active_seconds - c.seconds_base >= limits["max_wall_seconds"]:
+            return f"max_wall_seconds ({limits['max_wall_seconds']})"
+        return None
+
+    def _decision(self, oid: str, event: str, summary: str, data: dict) -> None:
+        self.rt.audit.record("agent", event, summary, objective_id=oid, data=data)
+
+    def _record_failure(self, oid, task, error, action, diagnosis, modified_args, recovered, reason: str = ""):
+        self.rt.audit.record("agent", "decision.recovery",
+                             f"Task {task['key']} failed -> {action}: {diagnosis[:160]}", objective_id=oid,
+                             task_id=task["id"],
+                             data={"task": task["key"], "tool": task["tool"], "error": error[:500], "action": action,
+                                   "diagnosis": diagnosis, "reason": reason, "modified_args": modified_args,
+                                   "recovered": recovered})
+
+
+def _compact(value, limit: int = 4000):
+    text = dumps(value)
+    if len(text) <= limit:
+        return value
+    return {"truncated": text[:limit]}
+
+
+TERMINAL = {s.value for s in TERMINAL_STATUSES}
+__all__ = ["Orchestrator", "SimulatedCrash", "TERMINAL", "Plan"]

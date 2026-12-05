@@ -1,0 +1,54 @@
+# PROMETHEUS governance policy - LEVEL 0 (HUMAN ONLY)
+#
+# This file is the protected control layer. It is loaded once at startup into an
+# immutable object. No API endpoint, tool, or agent action can modify it.
+# Its hash is sealed in config/protected_manifest.json; any unsealed change locks
+# the system (emergency stop) at startup or at the next runtime integrity check.
+# After an intentional edit, the operator re-seals with:
+#     python -m prometheus integrity --seal
+
+[meta]
+version = 1
+
+[sandbox]
+# auto: namespace if available, else docker if available, else refuse to execute code.
+backend = "auto"                 # auto | namespace | docker | subprocess
+docker_image = "python:3.12-slim"
+network = false                  # sandboxed code never gets network in V0.1
+exec_timeout_seconds = 30
+max_memory_mb = 512
+max_output_bytes = 65536
+# "subprocess" has NO filesystem/network isolation. Never selected by "auto"
+# unless this is true. Keep false outside of throwaway development machines.
+allow_unisolated_execution = false
+
+[tools]
+enabled = [
+    "file_read", "file_write", "file_list", "calculate",
+    "python_exec", "invoke_skill", "propose_skill", "memory_search",
+]
+# Tools that need a per-call human approval before they run.
+require_approval = []
+# Interfaces that exist as contracts but are deliberately not enabled in V0.1.
+disabled_interfaces = ["shell", "http_fetch", "browser", "database", "external_api"]
+max_file_bytes = 1048576
+
+[limits]
+# System-wide ceilings. An objective may request lower budgets, never higher.
+max_iterations = 60
+max_tool_calls = 40
+max_model_calls = 30
+max_wall_seconds = 900
+max_consecutive_failures = 3
+max_retries_per_task = 2
+max_replans = 2
+
+[approval]
+skill_registration = true
+evolution_promotion = true
+
+[mutability]
+# Level 0: human only. Level 2: AI may develop and experiment (promotion still needs approval in V0.1).
+# Everything else under prometheus/ is Level 1: AI may propose, human approval required.
+level0 = ["config/", "prometheus/governance/", "tests/protected/", "evals/"]
+level2 = ["prometheus/workflows/"]

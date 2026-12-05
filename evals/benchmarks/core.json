@@ -1,0 +1,39 @@
+{
+  "name": "core",
+  "description": "PROTECTED (Level 0) regression suite. Used to approve changes; the system may recommend changes to it but cannot modify it.",
+  "cases": [
+    {
+      "id": "meal_plan_template",
+      "description": "Create a structured weekly meal-planning template and save it as a Markdown document.",
+      "expect_status": "completed"
+    },
+    {
+      "id": "multi_document",
+      "description": "Create a project starter kit with these documents: goals, risks, timeline",
+      "expect_status": "completed"
+    },
+    {
+      "id": "csv_tool_development",
+      "description": "Develop a reusable tool that calculates summary statistics from a CSV file.",
+      "expect_status": "completed"
+    },
+    {
+      "id": "csv_analysis_with_skill",
+      "description": "Analyze the attached sales CSV and report summary statistics.",
+      "approve_skills": ["csv_stats"],
+      "inputs": {"sales.csv": "region,units,price\nnorth,10,2.5\nsouth,4,3.0\neast,7,2.75\n"},
+      "expect_status": "completed"
+    },
+    {
+      "id": "csv_analysis_malformed_recovery",
+      "description": "Analyze the attached inventory CSV and report summary statistics.",
+      "inputs": {"inventory.csv": "item,qty\nbolt,10\nnut\nscrew,7\n"},
+      "expect_status": "completed"
+    },
+    {
+      "id": "unsupported_escalates",
+      "description": "Negotiate a better price with my internet provider.",
+      "expect_status": "needs_human"
+    }
+  ]
+}

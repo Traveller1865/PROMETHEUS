@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROMETHEUS Mission Control</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <div class="brand">PROMETHEUS <span class="muted">Mission Control · V0.1</span></div>
+  <div id="pills" class="pills"></div>
+  <button id="estop" class="danger" title="Pause everything and kill running sandboxed processes">EMERGENCY STOP</button>
+</header>
+<div id="banner" class="banner hidden"></div>
+<nav>
+  <button data-view="command" class="active">Command Center</button>
+  <button data-view="monitor">Intelligence Monitor</button>
+  <button data-view="memory">Memory Library</button>
+  <button data-view="evolution">Evolution Laboratory</button>
+  <button data-view="settings">System Settings</button>
+</nav>
+<main>
+  <!-- COMMAND CENTER -->
+  <section id="view-command" class="view">
+    <div class="grid2">
+      <div class="card">
+        <h2>New objective</h2>
+        <form id="objForm">
+          <label>Desired outcome<textarea name="description" rows="3" required
+            placeholder="e.g. Create a structured weekly meal-planning template and save it as a Markdown document."></textarea></label>
+          <label>Success criteria <span class="muted">(one per line, optional)</span><textarea name="criteria" rows="2"></textarea></label>
+          <label>Constraints <span class="muted">(one per line, optional)</span><textarea name="constraints" rows="2"></textarea></label>
+          <div class="row">
+            <label>Priority <input name="priority" type="number" min="1" max="10" value="5"></label>
+            <label>Max tool calls <input name="max_tool_calls" type="number" min="1" placeholder="policy"></label>
+            <label>Max model calls <input name="max_model_calls" type="number" min="1" placeholder="policy"></label>
+          </div>
+          <label>Input files <span class="muted">(text, copied into the workspace)</span><input name="inputs" type="file" multiple></label>
+          <button type="submit" class="primary">Submit objective</button>
+        </form>
+      </div>
+      <div class="card">
+        <h2>Objectives</h2>
+        <table id="objTable" class="table"><thead><tr><th>Objective</th><th>Status</th><th>Phase</th><th>Usage</th><th></th></tr></thead><tbody></tbody></table>
+      </div>
+    </div>
+    <div class="card" id="outputs">
+      <h2>Outputs <span class="muted" id="outputsFor"></span></h2>
+      <div class="grid2"><div id="artifactList"></div><pre id="artifactView" class="pre muted">Select an objective, then an artifact.</pre></div>
+    </div>
+  </section>
+
+  <!-- MONITOR -->
+  <section id="view-monitor" class="view hidden">
+    <div class="card"><label>Objective <select id="monSelect"></select></label> <span id="monStatus"></span></div>
+    <div class="grid2">
+      <div class="card"><h2>Execution plan</h2><div id="monPlan"></div></div>
+      <div class="card"><h2>Resources vs. limits</h2><div id="monUsage"></div></div>
+    </div>
+    <div class="grid2">
+      <div class="card"><h2>Decisions &amp; events</h2><div id="monTimeline" class="scroll"></div></div>
+      <div class="card"><h2>Tool activity</h2><div id="monTools" class="scroll"></div></div>
+    </div>
+  </section>
+
+  <!-- MEMORY -->
+  <section id="view-memory" class="view hidden">
+    <div class="card row">
+      <label>Kind <select id="memKind"><option value="">all</option><option>episodic</option><option>semantic</option>
+        <option>procedural</option><option>preference</option><option>working</option><option>system</option></select></label>
+      <label>Search <input id="memQ" placeholder="keywords"></label>
+      <button id="memGo">Search</button>
+      <span class="spacer"></span>
+      <input id="prefText" placeholder="Add an operator preference…"><button id="prefAdd">Add preference</button>
+    </div>
+    <div class="card"><h2>Skill library</h2><div id="skills"></div></div>
+    <div class="card"><h2>Memories</h2><div id="memories"></div></div>
+  </section>
+
+  <!-- EVOLUTION -->
+  <section id="view-evolution" class="view hidden">
+    <div class="card row">
+      <button id="evoAnalyze">Analyze workflow (run baseline)</button>
+      <button id="evoRun" class="primary">Run improvement experiment</button>
+      <span class="muted">Experiments run in an isolated git worktree against the protected benchmark suite. The live system changes only after your approval.</span>
+    </div>
+    <div class="card"><h2>Identified opportunities</h2><div id="evoFindings" class="muted">Run an analysis to see findings.</div></div>
+    <div class="card"><h2>Pending approvals</h2><div id="approvals"></div></div>
+    <div class="card"><h2>Experiments</h2><div id="experiments"></div></div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section id="view-settings" class="view hidden">
+    <div class="grid2">
+      <div class="card">
+        <h2>Operator token</h2>
+        <p class="muted">Required for every state-changing action. Printed at startup and stored in &lt;PROMETHEUS_HOME&gt;/operator.token.</p>
+        <div class="row"><input id="token" type="password" placeholder="operator token"><button id="tokenSave">Save</button></div>
+        <h2>Model</h2>
+        <div class="row"><select id="provider"><option>mock</option><option>ollama</option></select>
+          <input id="modelName" placeholder="ollama model, e.g. llama3.1:8b"><button id="modelSave">Apply</button></div>
+        <p id="modelNow" class="muted"></p>
+        <h2>Emergency stop</h2>
+        <button id="clearStop">Clear emergency stop (re-checks integrity)</button>
+      </div>
+      <div class="card"><h2>System metrics</h2><div id="metrics"></div></div>
+    </div>
+    <div class="grid2">
+      <div class="card"><h2>Tool permissions</h2><div id="tools"></div></div>
+      <div class="card"><h2>Governance (read-only)</h2>
+        <p class="muted">Level 0. Edit config/governance.toml by hand, then run <code>python -m prometheus integrity --seal</code> and restart. No API can loosen these.</p>
+        <pre id="governance" class="pre"></pre></div>
+    </div>
+  </section>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>
