@@ -43,6 +43,8 @@ class Orchestrator:
 
     # ============================================================ operator API
     def submit(self, spec: ObjectiveCreate, actor: str = "operator") -> str:
+        from ..governance.storage import check_capacity
+        check_capacity(self.rt)  # fail closed: no new work when the workspace area is over its cap
         workflow = self.rt.load_workflow()
         oid = self.store.create(spec, workflow)
         ws = self.rt.workspace(oid)

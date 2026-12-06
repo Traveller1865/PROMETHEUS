@@ -21,6 +21,23 @@ max_output_bytes = 65536
 # "subprocess" has NO filesystem/network isolation. Never selected by "auto"
 # unless this is true. Keep false outside of throwaway development machines.
 allow_unisolated_execution = false
+# Resource limits enforced by the sandbox (fail-closed: exceeding any of them kills the run).
+max_workspace_mb = 200           # one objective workspace
+max_workspace_files = 5000
+max_file_mb = 50                 # one file
+max_processes = 32               # per sandboxed run
+# Evaluation of code proposals runs a whole test suite (still fully sandboxed).
+eval_memory_mb = 4096
+eval_workspace_mb = 3072
+eval_workspace_files = 60000
+eval_timeout_seconds = 1800
+
+[storage]
+max_total_workspaces_mb = 5000   # new objectives are refused above this
+workspace_retention_days = 0     # 0 = keep workspaces of finished objectives
+log_retention_days = 30          # server logs; the audit log and experience records are evidence and are kept
+max_log_mb = 20
+max_concurrent_objectives = 1
 
 [tools]
 enabled = [
@@ -54,5 +71,5 @@ evolution_promotion = true
 # Everything else under prometheus/ is Level 1: AI may propose, human approval required.
 # CI (.github/) and packaging (pyproject.toml) are deployment controls: human only.
 level0 = ["config/", "prometheus/governance/", "prometheus/evaluation/", "tests/protected/", "evals/",
-          ".github/", "pyproject.toml"]
+          "tests/conftest.py", "tests/__init__.py", ".github/", "pyproject.toml"]
 level2 = ["prometheus/workflows/"]

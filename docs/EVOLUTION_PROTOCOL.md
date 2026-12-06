@@ -44,13 +44,13 @@ secret-like files refused) and **propose** code changes. It cannot apply them.
 
 ```
 agent: propose_code_change(diff)  or  operator: POST /api/evolution/patches
-   │  any Level 0 path (config/, governance/, evaluation/, tests/protected/, evals/, .github/, pyproject.toml)?
+   │  any Level 0 path, test-runner config, symlink/submodule/binary?
    ├─ yes → refused_by_governance (audited), nothing applied or evaluated
    └─ no  → proposed + approval request "evaluate_patch"
 operator: POST /api/evolution/patches/{id}/evaluate
    worktree at HEAD → baseline benchmark (sandbox) → git apply → Level 0 re-check on the actual commit
    → regression suite (sandbox) → candidate benchmark (sandbox) → comparison + static security review
-   ├─ tests fail or benchmark regresses → rejected_by_evaluation (branch deleted)
+   ├─ tests fail or a host-verified case regresses → rejected_by_evaluation (branch deleted)
    └─ otherwise → awaiting_approval (human sees diff, test output, deltas, security flags)
 operator: approve → git merge --no-ff (promoted)  |  reject  |  rollback → git revert
 ```
@@ -68,6 +68,35 @@ a script), and the CPU limit equals the wall-clock limit (30 min for tests).
 Not permitted at this stage: automatic evaluation without an operator request, automatic promotion of any change,
 and changes to governance, evaluation criteria, credentials or deployment controls.
 
+## Evaluation integrity — threat model (Directive 003 review)
+
+**Finding (PR #1 review, critical, fixed before merge).** The candidate's code runs in the *same process* as the
+test runner and the benchmark harness. Two red-team patches were accepted before the fix:
+1. a `conftest.py` `pytest_sessionfinish` hook forced exit status 0 while the code under test was broken;
+2. an `atexit` hook in `prometheus/models/__init__.py` printed a forged perfect `@@RESULT@@` while the patch broke
+   the meal-plan output.
+
+**Defences now in place** (tests: `tests/protected/test_evaluation_integrity.py`,
+`tests/unit/test_evolution_prep.py::test_forged_benchmark_result_is_rejected_by_host_verification`):
+
+| Attack surface | Defence |
+|---|---|
+| Test-runner config (`conftest.py`, `pytest.ini`, `setup.cfg`, `tox.ini`, `sitecustomize.py`, `usercustomize.py`, `*.pth`, `setup.py`) | refused anywhere in a patch, at submission and again on the applied commit |
+| Symlinks, submodules, binary patches, `..`/absolute paths, `.git`/`.github`, renames into protected paths | refused |
+| Judge files in the worktree (`tests/conftest.py`, `tests/__init__.py`, `tests/protected/`) | overwritten from the live tree before every run; `pytest -c <outside ini> -p no:cacheprovider`, plugin autoload disabled |
+| Exit status forging | verdict comes from the JUnit report: no failures/errors **and** every protected test name (collected by AST from the live tree) present and passed |
+| Forged benchmark output | **ignored for pass/fail.** The host re-grades the run's artifacts with the live, sealed suite (`evaluation/verify.py`): read-only DB, symlinks refused, generated tools run only in the sandbox on held-out inputs |
+| Efficiency numbers | still produced by the candidate's process → labelled `candidate-reported`; never decide adoption on their own |
+| Grader reading outside the run via symlinks | graders skip symlinks and paths resolving outside the workspace |
+| Disk/process exhaustion during evaluation | sandbox watchdog: workspace bytes/files and process-count caps; RLIMIT_FSIZE; scratch swept at startup |
+
+**Residual risk (documented, not eliminated).** A deliberately malicious candidate could still monkey-patch the
+in-process JUnit writer or pytest internals from an ordinary module imported by the tests. This would require code
+the static review flags (`_pytest`, `junit`, `sys.modules`, `setattr`, `importlib`, `atexit`, ...), and the
+benchmark verdict would still be re-graded on the host. Promotion always requires a human reading the diff. A
+complete fix is running the judge in a separate process that only imports the candidate through a narrow interface
+(backlog).
+
 ## Still future
-A per-experiment resource budget, a review UI for code diffs (backlog B7), and statistical comparison over repeated
+Process-separated judge (see residual risk), a review UI for code diffs (backlog B7), and statistical comparison over repeated
 runs for non-deterministic models (B2).

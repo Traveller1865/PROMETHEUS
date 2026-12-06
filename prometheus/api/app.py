@@ -29,6 +29,7 @@ from ..config import Settings
 from ..db import loads
 from ..evaluation import system_metrics
 from ..evolution import EvolutionEngine, EvolutionError
+from ..governance.storage import StorageExceeded, workspaces_mb
 from ..governance import Governor, GovernanceError
 from ..models import make_provider
 from ..objectives import Orchestrator
@@ -131,7 +132,10 @@ def create_app(settings: Settings | None = None, start_worker: bool = True, prov
         return {"version": __version__, "emergency_stop": rt.governor.stop_reason(), "worker_alive": worker.alive,
                 "sandbox": rt.sandbox_info(), "model": rt.provider.describe(),
                 "integrity": {"ok_at_startup": ok, "problems": problems}, "recovered_at_startup": recovered,
-                "pending_approvals": len(rt.approvals.list("pending"))}
+                "pending_approvals": len(rt.approvals.list("pending")),
+                "storage": {"workspaces_mb": round(workspaces_mb(rt.settings), 1),
+                            "cap_mb": rt.policy.storage.max_total_workspaces_mb,
+                            "startup_housekeeping": rt.storage_report}}
 
     # ----------------------------------------------------------- objectives
     @app.get("/api/objectives")
@@ -145,6 +149,8 @@ def create_app(settings: Settings | None = None, start_worker: bool = True, prov
             return {"id": orch.submit(spec, actor)}
         except GovernanceError as exc:
             raise HTTPException(400, str(exc))
+        except StorageExceeded as exc:
+            raise HTTPException(507, str(exc))
 
     @app.get("/api/objectives/{oid}")
     def get_objective(oid: str):

@@ -31,6 +31,7 @@ class Runtime:
     provider: ModelProvider
     integrity_ok: bool
     integrity_problems: list[str]
+    storage_report: dict | None = None
 
     def workspace(self, objective_id: str) -> Path:
         p = self.settings.workspaces_dir / objective_id
@@ -91,6 +92,8 @@ def build_runtime(settings: Settings | None = None, provider: ModelProvider | No
     executor = ToolExecutor(db, governor, audit, tools)
     rt = Runtime(settings, db, audit, policy, governor, memory, skills, approvals, tools, executor, sandbox,
                  provider, ok, problems)
+    from .governance.storage import housekeeping
+    rt.storage_report = housekeeping(rt)
     audit.record("system", "system.startup",
                  f"Runtime started (sandbox={rt.sandbox_info()['backend']}, model={provider.name}:{provider.model}, "
                  f"integrity={'ok' if ok else 'FAILED'})")

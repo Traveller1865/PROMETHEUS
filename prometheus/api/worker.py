@@ -43,7 +43,8 @@ class Worker:
             if self.rt.governor.is_stopped():
                 self._stop.wait(0.5)
                 continue
-            runnable = self.orch.store.runnable()
+            # Concurrency limit (Level 0 storage policy): only the first N runnable objectives advance.
+            runnable = self.orch.store.runnable()[:max(1, self.rt.policy.storage.max_concurrent_objectives)]
             if not runnable:
                 self._stop.wait(self.idle_sleep)
                 continue

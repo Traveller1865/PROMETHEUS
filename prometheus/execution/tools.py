@@ -286,6 +286,9 @@ class MemorySearch(Tool):
 
 # ------------------------------------------------------- source inspection (read-only)
 SOURCE_DENY_PARTS = {".git", "var", "__pycache__", ".pytest_cache", "node_modules", ".venv", "venv"}
+# Held-out evaluation material: exercises, ground truth, tests (which embed grader inputs) and past results.
+# Reading them would teach the system the answers to its own evaluations (Directive 003 §5).
+SOURCE_DENY_PREFIXES = (("evals",), ("tests",), ("experiments",), ("docs", "results"))
 SOURCE_DENY_SUFFIXES = (".token", ".key", ".pem", ".p12", ".sqlite", ".db", ".pyc")
 
 
@@ -296,6 +299,8 @@ def source_path(ctx: ToolContext, rel: str) -> Path:
     p = Governor.confine(ctx.project_root, rel or ".")
     parts = p.relative_to(ctx.project_root.resolve()).parts
     name = p.name.lower()
+    if any(parts[:len(pre)] == pre for pre in SOURCE_DENY_PREFIXES):
+        raise GovernanceError(f"source path '{rel}' is held-out evaluation material and is not readable")
     if (SOURCE_DENY_PARTS & set(parts)) or name.startswith(".env") or name.endswith(SOURCE_DENY_SUFFIXES) \
             or "secret" in name or "credential" in name:
         raise GovernanceError(f"source path '{rel}' is not readable (runtime data, VCS internals or secrets)")

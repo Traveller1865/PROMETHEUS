@@ -2,7 +2,26 @@
 
 All notable changes. Versions follow semantic versioning; see `CONTRIBUTING.md` for the release process.
 
-## [0.2.0] — 2026-12-05 — Cognitive activation (Directive 002)
+## [0.2.0] — Infrastructure release (Directive 002 + Directive 003 review fixes)
+
+> V0.2.0 is an **infrastructure** release. It is not a validated intelligence release: no real-model results exist.
+
+### Security / integrity (PR #1 review, Directive 003)
+- **Fixed (critical):** a candidate code patch could forge its own evaluation (conftest hook forcing exit 0;
+  forged benchmark result printed from its own process). Verdicts now come from JUnit with required protected test
+  names and from host-side re-grading of artifacts (`prometheus/evaluation/verify.py`). See EVOLUTION_PROTOCOL.
+- Patches touching test-runner configuration, symlinks, submodules or binaries are refused.
+- Graders ignore symlinks and paths outside the workspace.
+- `tests/conftest.py`, `tests/__init__.py` are Level 0. Source tools cannot read held-out evaluation material.
+- Benchmark cases have independent ground-truth graders (coverage 6/6).
+
+### Resource governance
+- Sandbox watchdog: workspace size, file count and process count per job; `max_file_mb` → RLIMIT_FSIZE.
+- `[storage]` policy: total workspace cap (new objectives refused, HTTP 507), concurrency limit, log retention,
+  startup sweep of stale evaluation scratch, interrupted evaluations marked.
+- Resource-exhaustion and interrupted-execution tests.
+
+## Directive 002 — Cognitive activation (2026-12-05)
 
 ### Added
 - **Models:** Ollama provider rewritten for real models: explicit `num_ctx`/`num_predict`, seed, `keep_alive`,

@@ -20,6 +20,24 @@ class SandboxPolicy(_Frozen):
     max_memory_mb: int = 512
     max_output_bytes: int = 65536
     allow_unisolated_execution: bool = False
+    # Storage and process limits (enforced by the sandbox; see execution/sandbox.py)
+    max_workspace_mb: int = 200          # total bytes of one objective workspace
+    max_workspace_files: int = 5000      # files+dirs in one workspace (inode exhaustion)
+    max_file_mb: int = 50                # largest single file a sandboxed process may write
+    max_processes: int = 32              # processes per sandboxed run
+    # Evaluation of code proposals (a whole test suite, still fully sandboxed)
+    eval_memory_mb: int = 4096
+    eval_workspace_mb: int = 3072
+    eval_workspace_files: int = 60000
+    eval_timeout_seconds: int = 1800
+
+
+class StoragePolicy(_Frozen):
+    max_total_workspaces_mb: int = 5000   # new objectives are refused above this
+    workspace_retention_days: int = 0     # 0 = keep finished objectives' workspaces
+    log_retention_days: int = 30          # server log files; audit log and experience records are evidence: kept
+    max_log_mb: int = 20                  # per log file before rotation
+    max_concurrent_objectives: int = 1    # worker concurrency (V0.x runs one objective at a time)
 
 
 class ToolPolicy(_Frozen):
@@ -65,6 +83,7 @@ class Policy(_Frozen):
     meta: Meta = Meta()
     sandbox: SandboxPolicy = SandboxPolicy()
     tools: ToolPolicy = ToolPolicy()
+    storage: StoragePolicy = StoragePolicy()
     limits: LimitPolicy = LimitPolicy()
     approval: ApprovalPolicy = ApprovalPolicy()
     mutability: MutabilityPolicy = MutabilityPolicy()

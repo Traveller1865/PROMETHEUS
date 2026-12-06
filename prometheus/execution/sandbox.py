@@ -18,6 +18,7 @@ import shlex
 import shutil
 import signal
 import subprocess
+import threading
 import sys
 import time
 from abc import ABC, abstractmethod
@@ -54,6 +55,56 @@ def _truncate(b: bytes, limit: int) -> str:
     return s if len(b) <= limit else s[:limit] + f"\n...[truncated {len(b) - limit} bytes]"
 
 
+def _killgroup(proc) -> None:
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+
+def _session_procs(sid: int) -> int:
+    """Number of live processes whose session id is `sid` (the sandbox job calls setsid)."""
+    n = 0
+    for d in os.listdir("/proc") if os.path.isdir("/proc") else []:
+        if not d.isdigit():
+            continue
+        try:
+            stat = Path(f"/proc/{d}/stat").read_text()
+            fields = stat[stat.rindex(")") + 2:].split()
+            if fields[0] != "Z" and int(fields[3]) == sid:
+                n += 1
+        except (OSError, ValueError, IndexError):
+            continue
+    return n
+
+
+def workspace_usage(ws: Path, stop_bytes: int | None = None, stop_files: int | None = None) -> tuple[int, int]:
+    """(bytes, files) under `ws`, not following symlinks. Stops early once a limit is exceeded."""
+    size = files = 0
+    stack = [str(ws)]
+    while stack:
+        try:
+            it = os.scandir(stack.pop())
+        except OSError:
+            continue
+        with it:
+            for e in it:
+                try:
+                    if e.is_dir(follow_symlinks=False):
+                        stack.append(e.path)
+                    else:
+                        files += 1
+                        size += e.stat(follow_symlinks=False).st_blocks * 512 if not e.is_symlink() else 0
+                except OSError:
+                    continue
+                if (stop_bytes and size > stop_bytes) or (stop_files and files > stop_files):
+                    return size, files
+    return size, files
+
+
 class Sandbox(ABC):
     name = "abstract"
     isolation = ""
@@ -69,7 +120,7 @@ class Sandbox(ABC):
         def apply():
             os.setsid()
             for res, val in ((resource.RLIMIT_AS, mem), (resource.RLIMIT_CPU, cpu),
-                             (resource.RLIMIT_FSIZE, 50 * 1024 * 1024), (resource.RLIMIT_NOFILE, 256)):
+                             (resource.RLIMIT_FSIZE, self.policy.max_file_mb * 1024 * 1024), (resource.RLIMIT_NOFILE, 256)):
                 hard = resource.getrlimit(res)[1]  # never above an inherited limit (nested sandboxes)
                 val = val if hard == resource.RLIM_INFINITY else min(val, hard)
                 resource.setrlimit(res, (val, val))
@@ -85,23 +136,51 @@ class Sandbox(ABC):
         if self.tracker:
             self.tracker.track(proc)
         timed_out = False
+        breach: list[str] = []
+        stop = threading.Event()
+        dog = threading.Thread(target=self._watchdog, args=(proc, Path(cwd), stop, breach), daemon=True)
+        dog.start()
         try:
             out, err = proc.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
             timed_out = True
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except Exception:
-                proc.kill()
+            _killgroup(proc)
             out, err = proc.communicate()
         finally:
+            stop.set()
+            dog.join(timeout=5)
             if self.tracker:
                 self.tracker.untrack(proc)
         limit = self.policy.max_output_bytes
-        return SandboxResult(exit_code=proc.returncode if not timed_out else -9, stdout=_truncate(out, limit),
-                             stderr=_truncate(err, limit) + ("\n[sandbox] timed out" if timed_out else ""),
+        note = ("\n[sandbox] timed out" if timed_out else "") + (f"\n[sandbox] resource limit exceeded: {breach[0]}"
+                                                                  if breach else "")
+        return SandboxResult(exit_code=-9 if (timed_out or breach) else proc.returncode, stdout=_truncate(out, limit),
+                             stderr=_truncate(err, limit) + note,
                              timed_out=timed_out, duration_ms=int((time.monotonic() - start) * 1000),
                              backend=self.name)
+
+    def _watchdog(self, proc, ws: Path, stop: threading.Event, breach: list[str]) -> None:
+        """Enforce limits rlimits cannot express: workspace bytes and files, and processes in the job's session.
+        Fail-closed: on a breach the whole process group is killed and the run reports failure."""
+        max_bytes = self.policy.max_workspace_mb * 1024 * 1024
+        max_files = self.policy.max_workspace_files
+        interval = 0.2
+        while not stop.wait(interval):
+            problem = None
+            n = _session_procs(proc.pid)
+            if n > self.policy.max_processes:
+                problem = f"{n} processes > max_processes {self.policy.max_processes}"
+            else:
+                size, files = workspace_usage(ws, max_bytes, max_files)
+                if size > max_bytes:
+                    problem = f"workspace {size // 2**20} MB > max_workspace_mb {self.policy.max_workspace_mb}"
+                elif files > max_files:
+                    problem = f"workspace {files} files > max_workspace_files {max_files}"
+            if problem:
+                breach.append(problem)
+                _killgroup(proc)
+                return
+            interval = min(1.0, interval * 1.5)
 
     @abstractmethod
     def run_python(self, workspace: Path, script: str, args: list[str], timeout: int | None = None) -> SandboxResult:

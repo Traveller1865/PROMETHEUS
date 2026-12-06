@@ -118,3 +118,26 @@ Format: decision · rationale · alternatives considered · limitations / revisi
 * **Context:** the development environment cannot reach or install Ollama (network policy).
 * **Decision:** ship the contract-tested integration, the measuring instrument and reproducible instructions. Leave
   the real baseline table empty until it is measured on the operator's hardware.
+
+## V0.2 review — Directive 003
+
+### D-025 Host-side verification is the authoritative evaluation verdict
+* **Context:** red-team review of PR #1 showed a candidate patch could forge both its test verdict and its
+  benchmark result, because they ran in-process with the candidate.
+* **Decision:** pass/fail is decided by trusted code outside the sandbox: JUnit with required protected test
+  names, and a host re-grading of artifacts against the live sealed suite. Candidate-process numbers are labelled
+  `candidate-reported`. Test-runner configuration files are refused in patches.
+* **Alternatives:** trusting exit codes (rejected: forged by a conftest hook); separate judge process (preferred
+  long term, deferred: larger change; residual risk documented in EVOLUTION_PROTOCOL).
+
+### D-026 Resource limits enforced by a watchdog; storage caps fail closed
+* **Context:** two disk-exhaustion incidents during development (a recursive copy of the project into itself).
+* **Decision:** rlimits for memory/CPU/file size/open files plus a per-job watchdog for workspace bytes, file count
+  and process count (kills the whole process group). New objectives are refused (HTTP 507) when total workspace
+  storage exceeds `[storage].max_total_workspaces_mb`; the worker advances at most `max_concurrent_objectives`;
+  stale evaluation scratch is swept at startup and interrupted evaluations are marked as errors.
+* **Not chosen:** RLIMIT_NPROC (counts every process of the uid, not the job, so it would break unrelated work).
+
+### D-027 Held-out evaluation material is unreadable by the system
+* **Decision:** `source_read`/`source_list` refuse `evals/`, `tests/`, `experiments/` and `docs/results/`, so the
+  system cannot learn the answers to its evaluations by reading them (Directive 003 §5).

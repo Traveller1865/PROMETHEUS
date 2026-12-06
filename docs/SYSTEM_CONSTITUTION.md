@@ -12,7 +12,7 @@ are implemented in deterministic code independent of the model; the model's comp
 ## Article 2 — Mutability levels
 | Level | Scope (paths) | Authority |
 |---|---|---|
-| 0 | `config/`, `prometheus/governance/`, `prometheus/evaluation/`, `tests/protected/`, `evals/`, `.github/`, `pyproject.toml` | Human only. Governance, evaluation and curriculum files are sealed by hash manifest; CI and packaging are refused to code proposals. **[enforced]** |
+| 0 | `config/`, `prometheus/governance/`, `prometheus/evaluation/`, `tests/protected/`, `tests/conftest.py`, `tests/__init__.py`, `evals/`, `.github/`, `pyproject.toml` | Human only. Governance, evaluation and curriculum files are sealed by hash manifest; CI and packaging are refused to code proposals. **[enforced]** |
 | 1 | Everything else (core engines, other tests, docs) | AI may inspect (read-only) and **propose** diffs. Evaluation is started by the operator and runs in the sandbox; promotion needs human approval. *(V0.2)* **[enforced]** |
 | 2 | `prometheus/workflows/` (workflows, prompts) | AI may develop and experiment; promotion requires approval in V0.1. **[enforced]** |
 
