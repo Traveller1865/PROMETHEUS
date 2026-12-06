@@ -165,3 +165,17 @@ Format: decision · rationale · alternatives considered · limitations / revisi
 * **Decision:** an open-ended self-assessment is graded on verifiable properties: claims match the registry on this
   host, conclusions rest on successful inspection actions, and the required structure is present. The value of
   the proposals is judged by a human. The deliverable spec adds only a file name and section names.
+
+## Directive 004B
+
+### D-032 Supervised relay provider for framework validation
+* **Context:** local inference is impractical on the operator's current hardware; the framework still needs real
+  (non-scripted) reasoning to be validated.
+* **Decision:** add a provider-neutral, file-based `supervised` provider (`docs/SUPERVISED_REASONING.md`). The
+  responder names itself and is recorded as the model. No vendor SDK, network, key or authentication.
+* **Limits:** results validate the framework, not PROMETHEUS's own intelligence. Learning measurements require a
+  stateless responder per request.
+
+### D-033 The sandbox never pulls images implicitly
+* **Decision:** `docker run --pull=never`. Image downloads happen only through setup, after the operator says yes
+  (consistent with D-030).

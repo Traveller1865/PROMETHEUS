@@ -24,6 +24,7 @@ ROLES = ("understand", "plan", "critique", "reflect_failure", "lessons", "propos
 def provider_from_spec(spec: dict[str, Any], defaults: dict[str, Any] | None = None) -> ModelProvider:
     from .mock import MockProvider
     from .ollama import OllamaProvider
+    from .supervised import SupervisedProvider
     spec = {**(defaults or {}), **spec}
     kind = spec.get("provider", "mock")
     if kind == "mock":
@@ -34,6 +35,9 @@ def provider_from_spec(spec: dict[str, Any], defaults: dict[str, Any] | None = N
         opts = {k: spec[k] for k in ("num_ctx", "num_predict", "seed", "keep_alive", "think", "timeout")
                 if k in spec}
         return OllamaProvider(spec["model"], spec.get("base_url", "http://127.0.0.1:11434"), **opts)
+    if kind == "supervised":
+        opts = {k: spec[k] for k in ("bridge_dir", "timeout") if k in spec}
+        return SupervisedProvider(spec.get("model", "unassigned-responder"), **opts)
     raise ValueError(f"unknown model provider '{kind}'")
 
 

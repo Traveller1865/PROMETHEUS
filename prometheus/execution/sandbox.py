@@ -287,7 +287,8 @@ class DockerSandbox(Sandbox):
         import uuid
         timeout = timeout or self.policy.exec_timeout_seconds
         name = f"prometheus-job-{uuid.uuid4().hex[:12]}"
-        argv = ["docker", "run", "--rm", "--name", name, "--network", "none", "--read-only",
+        # --pull=never: a missing image fails fast; images are only fetched by the operator (setup asks first).
+        argv = ["docker", "run", "--pull=never", "--rm", "--name", name, "--network", "none", "--read-only",
                 "--tmpfs", "/tmp:size=16m", "--memory", f"{self.policy.max_memory_mb}m",
                 "--memory-swap", f"{self.policy.max_memory_mb}m", "--cpus", "1",
                 "--pids-limit", str(self.policy.max_processes),

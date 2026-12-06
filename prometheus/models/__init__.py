@@ -3,6 +3,7 @@
 from .base import ModelError, ModelProvider, ModelRequest, ModelResponse, ModelUsage
 from .mock import MockProvider
 from .ollama import OllamaProvider
+from .supervised import SupervisedProvider
 from .routing import ROLES, RoutedProvider, provider_from_spec, validate_routing
 
 
@@ -12,6 +13,8 @@ def make_provider(name: str, *, ollama_model: str = "llama3.1:8b",
         return MockProvider()
     if name == "ollama":
         return OllamaProvider(ollama_model, ollama_url)
+    if name == "supervised":
+        return SupervisedProvider()
     raise ValueError(f"unknown model provider '{name}'")
 
 
@@ -24,4 +27,4 @@ def make_from_routing(routing: dict) -> ModelProvider:
 
 __all__ = ["ROLES", "RoutedProvider", "make_from_routing", "provider_from_spec", "validate_routing",
            "ModelError", "ModelProvider", "ModelRequest", "ModelResponse", "ModelUsage", "MockProvider",
-           "OllamaProvider", "make_provider"]
+           "OllamaProvider", "SupervisedProvider", "make_provider"]
