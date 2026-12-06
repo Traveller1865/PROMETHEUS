@@ -53,6 +53,34 @@ has its own memory. If it does, later "improvement" could come from the responde
 For any learning measurement, answer each request with a fresh, stateless responder that sees only the request
 file. One example is a separate sub-agent per request.
 
+## Stateless responder procedure (Directive 005 §6)
+
+1. Declare the condition in the routing: `{"provider": "supervised", "isolation": "stateless"}`. The declaration
+   is written into every request and recorded with the run.
+2. `python scripts/bridge_relay.py next --bridge <home>/bridge --iso <dir>` copies only the next pending request
+   into its own empty directory outside the project.
+3. A **new** responder is started for that one request. In Claude Code this is a fresh `general-purpose`
+   sub-agent with a fixed prompt. The prompt tells it to:
+   - read only that `request.json`;
+   - act as the model;
+   - write one JSON object to `response.json`;
+   - run no commands and use no web access;
+   - not do the task itself;
+   - report every file it read.
+4. `bridge_relay.py answer ... --responder NAME` submits the response unchanged. The relay never edits content.
+
+**Isolation limits (state them with every result):**
+
+- **Procedural, not enforced.** The sub-agent has file tools and could technically read other files. It is
+  instructed not to, and it reports the files it read; every report so far lists only its request file. No OS
+  sandbox stands between the responder and the disk.
+- **Same weights.** Each responder is the same underlying model (claude-opus-5-5) as the relaying session. It has no
+  conversational memory of earlier requests, but it does have the model's general knowledge. A "stateless" result
+  measures PROMETHEUS plus a capable model, not PROMETHEUS alone.
+- **Relay visibility.** The relaying session starts the runs and sees which requests are pending. It does not
+  author answers.
+- **Cost.** Each request starts a new agent context (about 65-70k tokens of overhead, 10-25 s).
+
 ## First session (2026-12-06)
 
 The first session was `evals/sessions/first_session.json`, with `claude-opus-5-5` (Claude Code) as the responder.
@@ -159,6 +187,12 @@ Where bundles live:
 
 A cloud session can only restore an encrypted bundle if it is given the passphrase, for example as a secret
 environment variable. That is a trade-off between portability and exposure, and it is the operator's call.
+
+## Directive 005 exercises (2026-12-06)
+
+All requests went through the stateless procedure above, about 80 fresh sub-agents in total. Every sub-agent
+reported reading only its request file. Results and the evaluator's review are in
+`docs/results/directive005_evidence_inheritance_20261206.md`.
 
 ## Education (next phase)
 

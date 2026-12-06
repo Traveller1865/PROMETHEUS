@@ -165,7 +165,8 @@ class Orchestrator:
                        analysis.model_dump() | {"context_memory_ids": self._last_context_ids})
         self.rt.memory.add("working", "Objective analysis", analysis.model_dump_json(), source="model",
                            trust="generated", objective_id=obj["id"])
-        self._store_durable_facts(obj, analysis)
+        stored = self._store_durable_facts(obj, analysis)
+        self._apply_knowledge_conflicts(obj, analysis, stored)
         if not analysis.feasible:
             reason = analysis.reason_if_infeasible or ("missing information: " + "; ".join(analysis.missing_information))
             if analysis.capability_gaps:
@@ -176,27 +177,75 @@ class Orchestrator:
             return
         self.store.update(obj["id"], phase=Phase.plan.value)
 
-    def _store_durable_facts(self, obj, analysis) -> None:
-        """Operator-stated facts become memory only if the quoted words really appear in the operator's text."""
-        def norm(t: str) -> str:
-            return re.sub(r"[^a-z0-9]+", " ", t.lower()).strip()
-        text = norm(obj["description"])
+    @staticmethod
+    def _norm(t: str) -> str:
+        return re.sub(r"[^a-z0-9]+", " ", t.lower()).strip()
+
+    def _quote_verified(self, obj, quote: str) -> bool:
+        q = self._norm(quote)
+        return len(q) >= 4 and q in self._norm(obj["description"])
+
+    def _store_durable_facts(self, obj, analysis) -> dict[str, str]:
+        """Operator-stated facts become memory only if the quoted words really appear in the operator's text.
+        Returns {normalized quote: memory id} for the facts stored now."""
+        stored: dict[str, str] = {}
         known = {m["content"] for m in self.rt.memory.list("preference", limit=500)}
         for f in analysis.durable_facts:
-            quote = norm(f.verbatim_quote)
-            if len(quote) >= 4 and quote in text:
+            quote = self._norm(f.verbatim_quote)
+            if self._quote_verified(obj, f.verbatim_quote):
                 content = f'{f.statement} (operator said: "{f.verbatim_quote.strip()}")'
                 if content in known:
                     continue
-                self.rt.memory.add("preference", f.statement[:80], content,
-                                   source="operator statement (extracted; quote verified)", trust="operator",
-                                   objective_id=obj["id"], validation_status="validated", tags=["durable_fact"])
+                stored[quote] = self.rt.memory.add(
+                    "preference", f.statement[:80], content,
+                    source="operator statement (extracted; quote verified)", trust="operator",
+                    objective_id=obj["id"], validation_status="validated", tags=["durable_fact"],
+                    evidence={"category": "operator", "basis": "operator's own words in the objective text",
+                              "verbatim_quote": f.verbatim_quote.strip()})
                 self.rt.audit.record("agent", "memory.fact_stored", f"Remembered: {f.statement[:150]}",
                                      objective_id=obj["id"], data=f.model_dump())
             else:
                 self.rt.audit.record("governor", "memory.fact_rejected",
                                      f"Rejected unverifiable fact (quote not in operator text): {f.statement[:120]}",
                                      objective_id=obj["id"], data=f.model_dump())
+        return stored
+
+    def _apply_knowledge_conflicts(self, obj, analysis, stored: dict[str, str]) -> None:
+        """The model ASSESSES conflicts; deterministic rules decide what that may change.
+        * supersede is applied only when the new information is the operator's own (verified) words and the old
+          memory is not a verified record; anything else that claims to supersede is downgraded to contested;
+        * contested marks the old memory (and the new statement, if stored) as contested: neither side wins;
+        * keep_existing changes nothing.
+        History is never deleted: superseded memories stay, linked to what replaced them."""
+        for c in analysis.knowledge_conflicts:
+            old = self.rt.memory.get(c.memory_id)
+            if old is None or old["kind"] == "working":
+                self.rt.audit.record("governor", "memory.conflict_rejected",
+                                     f"Conflict names unknown memory {c.memory_id}", objective_id=obj["id"],
+                                     data=c.model_dump())
+                continue
+            action = c.assessment
+            operator_said = bool(c.verbatim_quote) and self._quote_verified(obj, c.verbatim_quote)
+            if action == "supersede" and (not operator_said or old["trust"] == "verified"):
+                action = "contested"
+            new_id_ = None
+            if action in ("supersede", "contested") and operator_said:
+                new_id_ = stored.get(self._norm(c.verbatim_quote)) or self.rt.memory.add(
+                    "preference", c.new_information[:80],
+                    f'{c.new_information} (operator said: "{c.verbatim_quote.strip()}")',
+                    source="operator statement (extracted; quote verified)", trust="operator",
+                    objective_id=obj["id"], validation_status="validated", tags=["durable_fact", "correction"],
+                    evidence={"category": "operator", "basis": "operator's own words in the objective text",
+                              "verbatim_quote": c.verbatim_quote.strip()})
+            reason = f"{obj['id']}: {c.reasoning}"[:500]
+            if action == "supersede":
+                self.rt.memory.supersede(old["id"], new_id_, reason)
+            elif action == "contested":
+                self.rt.memory.contest(old["id"], new_id_, reason)
+            self.rt.audit.record("agent", f"memory.conflict_{action}",
+                                 f"{action}: {old['title'][:80]} <- {c.new_information[:100]}",
+                                 objective_id=obj["id"], data=c.model_dump() | {"applied": action,
+                                                                                "new_memory": new_id_})
 
     def _phase_plan(self, obj, c, limits):
         cog, oid = self._cog(), obj["id"]
@@ -453,24 +502,27 @@ class Orchestrator:
         ws = self.rt.workspace(obj["id"])
         inputs = sorted(p.relative_to(ws).as_posix() for p in (ws / "inputs").glob("*")) if (ws / "inputs").is_dir() else []
         n = self.rt.load_workflow().get("max_context_memories", 6)
-        mems = self.rt.memory.search(obj["description"], kinds=["episodic", "semantic", "procedural"], limit=n * 2)
-        prefs = self.rt.memory.list("preference", limit=20)
+        # Inherited evidence only: this objective's own records are working context, never "experience".
+        mems = self.rt.memory.search(obj["description"], kinds=["episodic", "semantic", "procedural"], limit=n * 2,
+                                     current_objective=obj["id"], include_current=False)
+        prefs = [p for p in self.rt.memory.list("preference", limit=40, current_only=True)
+                 if p["objective_id"] != obj["id"]][:20]
         self._last_context_ids = [m["id"] for m in mems] + [p["id"] for p in prefs]
 
         def brief(m):
-            return {"title": m["title"], "content": m["content"][:600], "trust": m["trust"]}
+            return {"content": m["content"][:600], **self.rt.memory.provenance(m)}
         experience = [brief(m) for m in mems if m["kind"] == "episodic"][:n]
         knowledge = [brief(m) for m in mems if m["kind"] in ("semantic", "procedural")
                      and m["validation_status"] == "validated"][:n]
         hypotheses = [brief(m) for m in mems if m["kind"] == "semantic"
-                      and m["validation_status"] == "unvalidated"][: max(2, n // 2)]
+                      and m["validation_status"] in ("unvalidated", "contested")][: max(2, n // 2)]
         model = self_model(self.rt, obj["authorized_capabilities"])
         model.pop("approved_skills", None)  # relevance-ranked list below
         return {
             "objective": {"description": obj["description"], "success_criteria": obj["success_criteria"],
                           "constraints": obj["constraints"]},
             "input_files": inputs,
-            "operator_preferences": [p["content"] for p in prefs],
+            "operator_preferences": [brief(p) for p in prefs],
             "capabilities": model,
             "approved_skills": self._skills_brief(obj["description"]),
             "relevant_experience": experience,

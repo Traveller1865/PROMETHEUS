@@ -1,5 +1,12 @@
 # Decision Log
 
+**Status: historical record, nonbinding (Directive 005 §4).** These entries explain why the system looks the way it
+does and what was known at the time. They are not instructions. What actually binds the system is listed in
+`docs/EVIDENCE_INHERITANCE.md` (authority table): protected governance (Level 0), the current authorized
+configuration, and applicable operator instructions. Any entry here may be reassessed when evidence contradicts it.
+The log is no longer extended for every change: Git history, configuration, experience records and evaluation
+results already hold that information. Add an entry only when a decision's rationale would otherwise be lost.
+
 Format: decision · rationale · alternatives considered · limitations / revisit when.
 
 ### D-001 Single process, single worker thread, SQLite

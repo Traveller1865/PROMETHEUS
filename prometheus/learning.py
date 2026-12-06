@@ -101,21 +101,37 @@ def persist(rt, rec: ExperienceRecord) -> None:
                             for r in rec.recoveries], "experience_id": rec.id}
     rt.memory.add("episodic", f"[{rec.outcome}] {rec.objective[:90]}", dumps(facts), source="orchestrator",
                   trust="verified", objective_id=rec.objective_id, validation_status="validated",
-                  tags=[rec.intent, rec.outcome] + [f"skill:{s}" for s in rec.strategy["reused_skills"]])
+                  tags=[rec.intent, rec.outcome] + [f"skill:{s}" for s in rec.strategy["reused_skills"]],
+                  evidence={"category": "experiential", "experience_id": rec.id,
+                            "basis": "assembled deterministically from execution records",
+                            "tool_execution_ids": rec.evidence["tool_execution_ids"]})
     refl = rec.model_reflection or {}
     for kind_tag, items in (("lesson", refl.get("lessons", [])), ("knowledge", refl.get("reusable_knowledge", []))):
         for text in items:
             if text and len(text) > 8:
-                rt.memory.add("semantic", text[:80], text, source=f"model:{_role_model(rt, 'lessons')}",
+                same = rt.memory.find_same("semantic", text)
+                if same:  # repetition is not corroboration: note it on the original, add nothing new
+                    rt.memory.note_restatement(same["id"], rec.objective_id)
+                    continue
+                rt.memory.add("semantic", text[:80], text, source=f"model:{_role_model(rt, 'lessons', rec.objective_id)}",
                               trust="generated", confidence=0.5, objective_id=rec.objective_id,
-                              tags=[rec.intent, kind_tag, "candidate"])
+                              tags=[rec.intent, kind_tag, "candidate"],
+                              evidence={"category": "interpretation", "experience_id": rec.id,
+                                        "basis": f"model reflection on the {rec.outcome} objective's experience "
+                                                 "record; the objective's outcome does not validate it"})
     # Working memory is temporary: the experience record now holds what matters.
     rt.db.execute("DELETE FROM memories_fts WHERE id IN (SELECT id FROM memories WHERE kind='working' AND objective_id=?)",
                   (rec.objective_id,))
     rt.db.execute("DELETE FROM memories WHERE kind='working' AND objective_id=?", (rec.objective_id,))
 
 
-def _role_model(rt, role: str) -> str:
+def _role_model(rt, role: str, objective_id: str | None = None) -> str:
+    """The provider:model that actually answered `role` (from model_calls), else the configured one."""
+    if objective_id:
+        row = rt.db.one("SELECT provider, model FROM model_calls WHERE objective_id=? AND purpose=? AND ok=1 "
+                        "ORDER BY created_at DESC LIMIT 1", (objective_id, role))
+        if row and row["model"]:
+            return f"{row['provider']}:{row['model']}"
     p = rt.provider
     p = p.for_role(role) if hasattr(p, "for_role") else p
     return f"{p.name}:{p.model}"

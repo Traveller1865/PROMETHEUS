@@ -228,6 +228,15 @@ class Database:
         self.conn.row_factory = sqlite3.Row
         with self.lock:
             self.conn.executescript(SCHEMA)
+            self._migrate()
+
+    def _migrate(self) -> None:
+        """Additive column migrations for databases created by earlier versions."""
+        cols = {r[1] for r in self.conn.execute("PRAGMA table_info(memories)").fetchall()}
+        if "evidence" not in cols:      # provenance: category, origin objective, experience/execution refs, relations
+            self.conn.execute("ALTER TABLE memories ADD COLUMN evidence TEXT NOT NULL DEFAULT '{}'")
+        if "superseded_by" not in cols:
+            self.conn.execute("ALTER TABLE memories ADD COLUMN superseded_by TEXT")
 
     def execute(self, sql: str, params: Iterable[Any] = ()) -> sqlite3.Cursor:
         with self.lock:

@@ -36,7 +36,7 @@ def provider_from_spec(spec: dict[str, Any], defaults: dict[str, Any] | None = N
                 if k in spec}
         return OllamaProvider(spec["model"], spec.get("base_url", "http://127.0.0.1:11434"), **opts)
     if kind == "supervised":
-        opts = {k: spec[k] for k in ("bridge_dir", "timeout") if k in spec}
+        opts = {k: spec[k] for k in ("bridge_dir", "timeout", "isolation") if k in spec}
         return SupervisedProvider(spec.get("model", "unassigned-responder"), **opts)
     raise ValueError(f"unknown model provider '{kind}'")
 

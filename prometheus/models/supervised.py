@@ -44,8 +44,11 @@ class SupervisedProvider(ModelProvider):
     name = "supervised"
 
     def __init__(self, model: str = "unassigned-responder", bridge_dir: str | Path | None = None,
-                 timeout: int = 1800, poll_seconds: float = 0.5):
+                 timeout: int = 1800, poll_seconds: float = 0.5, isolation: str = "stateful"):
+        if isolation not in ("stateful", "stateless"):
+            raise ValueError("isolation must be 'stateful' or 'stateless'")
         self.model = model                      # label used until a responder names itself
+        self.isolation = isolation              # declared responder condition (see docs/SUPERVISED_REASONING.md)
         self.bridge = Path(bridge_dir) if bridge_dir else default_bridge_dir()
         self.timeout, self.poll = timeout, poll_seconds
         self._seq = 0
@@ -59,7 +62,8 @@ class SupervisedProvider(ModelProvider):
         req_path, resp_path = self.bridge / "requests" / f"{rid}.json", self.bridge / "responses" / f"{rid}.json"
         record = {"id": rid, "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                   "purpose": request.purpose, "system": request.system, "prompt": request.prompt,
-                  "json_schema": request.json_schema, "temperature": request.temperature}
+                  "json_schema": request.json_schema, "temperature": request.temperature,
+                  "isolation": self.isolation}
         _atomic_write(req_path, record)
         t0 = time.monotonic()
         while not resp_path.is_file():
@@ -90,7 +94,8 @@ class SupervisedProvider(ModelProvider):
             os.replace(resp_path, arch / f"{rid}.response.json")
 
     def describe(self) -> dict:
-        return {"provider": self.name, "model": self.model, "bridge_dir": str(self.bridge)}
+        return {"provider": self.name, "model": self.model, "isolation": self.isolation,
+                "bridge_dir": str(self.bridge)}
 
 
 # ------------------------------------------------------------------ responder side
