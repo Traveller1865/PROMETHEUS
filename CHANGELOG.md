@@ -2,9 +2,31 @@
 
 All notable changes. Versions follow semantic versioning; see `CONTRIBUTING.md` for the release process.
 
-## [0.2.0] — Infrastructure release (Directive 002 + Directive 003 review fixes)
+## [0.2.0] — 2026-12-06 — Infrastructure release (Directives 002, 003, 003A)
 
-> V0.2.0 is an **infrastructure** release. It is not a validated intelligence release: no real-model results exist.
+> V0.2.0 is an **infrastructure** release. It is **not** a validated intelligence release: no real-model results
+> exist. Code promotion through the evolution engine is **disabled** (see below).
+
+### Release condition (Directive 003A)
+- `approval.code_promotion_enabled = false` (Level 0, protected test). Code-patch evaluations still run on operator
+  request but end in `evaluated_experimental`: evidence, never approval. `decide(approve)` refuses code patches.
+  This stays in place until a process-separated evaluation authority (`docs/INDEPENDENT_EVALUATION.md`) is
+  implemented and independently validated. **The in-process test-reporting vulnerability is unresolved.**
+- New docs: `TRUST_BOUNDARIES.md` (Guardian / Intelligence / Laboratory), `INDEPENDENT_EVALUATION.md` (judge
+  design), `SANDBOX_GUARANTEES.md` (hard limits vs. watchdog, per backend), `LOCAL_INSTALLATION.md`.
+
+### Local activation
+- `python -m prometheus setup`: detects OS, CPU, RAM, GPU/VRAM, disk, Python, Git, isolation and Ollama; recommends
+  a model for the actual hardware; asks before every download or change; measures one real request; saves a report.
+- `scripts/setup.sh`, `scripts/start.sh` (Linux, macOS, WSL2), `scripts/setup.ps1`, `scripts/start.ps1` (Windows).
+  `serve --open` opens the browser.
+- `python -m prometheus first-session`: runs the Directive 003A developmental session, saves the complete
+  execution history, and grades it independently against the live capability registry
+  (`evals/sessions/first_session.json`).
+- Without isolation, executable tools are withheld from planning. Non-executable capabilities remain.
+- Docker backend: limits from policy (`--pids-limit`, `--ulimit fsize`, `--memory-swap`); containers are
+  force-removed after timeout. Still unverified on a real Docker host.
+- `curriculum` uses the model saved by `setup`.
 
 ### Security / integrity (PR #1 review, Directive 003)
 - **Fixed (critical):** a candidate code patch could forge its own evaluation (conftest hook forcing exit 0;

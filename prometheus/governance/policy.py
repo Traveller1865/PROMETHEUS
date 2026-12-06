@@ -60,6 +60,9 @@ class LimitPolicy(_Frozen):
 class ApprovalPolicy(_Frozen):
     skill_registration: bool = True
     evolution_promotion: bool = True
+    # Directive 003A: code promotion stays OFF until a process-separated evaluation authority exists and has been
+    # independently validated. While off, patch evaluations are experimental evidence, never approval.
+    code_promotion_enabled: bool = False
 
 
 class MutabilityPolicy(_Frozen):

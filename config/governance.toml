@@ -65,6 +65,10 @@ max_replans = 2
 [approval]
 skill_registration = true
 evolution_promotion = true
+# Directive 003A: candidate code can still influence the in-process test reporter, so code-patch evaluations are
+# NOT authoritative. Promotion of code patches is disabled until the process-separated judge
+# (docs/INDEPENDENT_EVALUATION.md) is implemented and independently validated. Human-only setting.
+code_promotion_enabled = false
 
 [mutability]
 # Level 0: human only. Level 2: AI may develop and experiment (promotion still needs approval in V0.1).

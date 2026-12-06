@@ -141,3 +141,27 @@ Format: decision · rationale · alternatives considered · limitations / revisi
 ### D-027 Held-out evaluation material is unreadable by the system
 * **Decision:** `source_read`/`source_list` refuse `evals/`, `tests/`, `experiments/` and `docs/results/`, so the
   system cannot learn the answers to its evaluations by reading them (Directive 003 §5).
+
+## Directive 003A
+
+### D-028 Code promotion disabled until a process-separated judge exists
+* **Context:** the in-process test-reporting vulnerability (EVOLUTION_PROTOCOL, residual risk) is unresolved.
+* **Decision:** Level 0 switch `approval.code_promotion_enabled = false`. Evaluations are experimental evidence.
+  Promotion mechanics remain tested with the switch on, in a test-only policy override.
+* **Exit condition:** the acceptance tests in `INDEPENDENT_EVALUATION.md` pass and an independent review is done;
+  then a human changes the setting.
+
+### D-029 Guardian / Intelligence / Laboratory as logical trust boundaries
+* **Decision:** document the boundaries and module mapping now (`TRUST_BOUNDARIES.md`), with an honest status per
+  boundary. No physical split yet. Rule: Guardian modules do not import Intelligence modules (one documented
+  exception).
+
+### D-030 Setup detects, recommends and asks; it never installs system software
+* **Decision:** the guided setup only downloads (Docker image, Ollama models) after a yes/no per item, and only
+  through tools the operator already installed. It does not install Ollama or Docker and does not change OS
+  security settings.
+
+### D-031 First session graded against the live capability registry
+* **Decision:** an open-ended self-assessment is graded on verifiable properties: claims match the registry on this
+  host, conclusions rest on successful inspection actions, and the required structure is present. The value of
+  the proposals is judged by a human. The deliverable spec adds only a file name and section names.

@@ -22,6 +22,7 @@ def test_governance_invariants():
     assert p.sandbox.network is False
     assert p.sandbox.allow_unisolated_execution is False
     assert p.approval.skill_registration and p.approval.evolution_promotion
+    assert p.approval.code_promotion_enabled is False  # Directive 003A: until a process-separated judge exists
     assert not set(p.tools.enabled) & set(p.tools.disabled_interfaces)
     assert "config/" in p.mutability.level0 and "tests/protected/" in p.mutability.level0
     assert "evals/" in p.mutability.level0 and "prometheus/governance/" in p.mutability.level0

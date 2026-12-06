@@ -213,3 +213,37 @@ def test_storage_cap_refuses_new_objectives_and_startup_sweeps_scratch(tmp_path)
     with pytest.raises(StorageExceeded):
         Orchestrator(rt).submit(ObjectiveCreate(description="write a note"))
     assert rt.db.one("SELECT COUNT(*) n FROM objectives")["n"] == 0
+
+
+def test_docker_backend_limits_and_container_removed_after_timeout(tmp_path, monkeypatch):
+    """Contract test with a fake `docker` CLI (no Docker in CI): limits come from policy, and a container is
+    force-removed after the client is killed (killing `docker run` alone leaves the container running)."""
+    from prometheus.execution.sandbox import DockerSandbox
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    log = tmp_path / "docker.log"
+    (bindir / "docker").write_text(f'#!/bin/sh\necho "$@" >> {log}\n[ "$1" = run ] && sleep 30\nexit 0\n')
+    (bindir / "docker").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bindir}:/usr/bin:/bin")
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    sb = DockerSandbox(SandboxPolicy(max_processes=16, max_file_mb=7, max_memory_mb=256))
+    r = sb.run_python(ws, "s.py", [], timeout=1)
+    assert r.exit_code != 0
+    lines = log.read_text().splitlines()
+    run = next(x for x in lines if x.startswith("run "))
+    assert "--network none" in run and "--pids-limit 16" in run and f"fsize={7 * 2**20}" in run
+    assert "--memory 256m" in run and "--cap-drop ALL" in run
+    name = run.split("--name ")[1].split()[0]
+    assert f"rm -f {name}" in lines[-1]
+
+
+def test_without_isolation_executable_tools_are_withheld_but_cognition_remains(rt, orch):
+    from prometheus.capabilities import build_registry
+    rt.sandbox = None
+    allowed = orch.allowed_tools({"authorized_capabilities": None})
+    executable = [n for n, t in rt.tools.items() if "sandbox" in t.dependencies]
+    assert "python_exec" in executable and not set(executable) & set(allowed)
+    assert "file_write" in allowed and "file_read" in allowed  # non-executable capabilities preserved
+    py = next(c for c in build_registry(rt)["capabilities"] if c["name"] == "python_exec")
+    assert py["permission"].startswith("refused")

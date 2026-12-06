@@ -82,6 +82,10 @@ def housekeeping(rt) -> dict:
     # 3. Server log retention (the audit log and experience records are evidence and are not deleted).
     logs = s.home / "logs"
     if logs.is_dir():
+        for f in list(logs.glob("*.log")):  # size rotation: the active file is renamed, a new one is started
+            if f.is_file() and not f.is_symlink() and f.stat().st_size > pol.max_log_mb * 2**20:
+                f.rename(f.with_name(f"{f.name}.{time.strftime('%Y%m%d%H%M%S')}"))
+                report["logs_rotated"] = report.get("logs_rotated", 0) + 1
         for f in logs.iterdir():
             if f.is_file() and not f.is_symlink() and _age_days(f) > pol.log_retention_days:
                 f.unlink(missing_ok=True)

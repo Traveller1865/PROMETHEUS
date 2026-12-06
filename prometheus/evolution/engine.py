@@ -241,7 +241,8 @@ class EvolutionEngine:
         self.rt.audit.record("agent", "evolution.evaluated",
                              f"Experiment {exp_id}: recommend {comparison['recommendation']} ({comparison['reason']})",
                              data={"experiment_id": exp_id, "deltas": comparison["deltas"]})
-        self._cleanup(exp_id, delete_branch=status != "awaiting_approval")
+        # an experimental pass keeps its branch so the operator can inspect the change by hand
+        self._cleanup(exp_id, delete_branch=status not in ("awaiting_approval", "evaluated_experimental"))
         return self.get(exp_id)
 
     # ------------------------------------------------------ code patches (Level 1)
@@ -467,8 +468,17 @@ class EvolutionEngine:
                                                 f"{', '.join(comparison['improved_metrics'])}"
                                                 if comparison.get("improved_metrics") else "")) if adopt else \
             "; ".join(comparison["regressions"])
-        status = "awaiting_approval" if adopt else "rejected_by_evaluation"
-        if adopt:
+        authoritative = self.rt.policy.approval.code_promotion_enabled
+        comparison["authoritative"] = authoritative
+        if adopt and not authoritative:
+            comparison["recommendation"] = "experimental pass (non-authoritative)"
+            comparison["limitation"] = (
+                "Code promotion is disabled (approval.code_promotion_enabled = false). Candidate code ran in the same "
+                "process as the test reporter, so this result is evidence for a human reviewer, not approval. "
+                "See docs/INDEPENDENT_EVALUATION.md.")
+        status = ("awaiting_approval" if authoritative else "evaluated_experimental") if adopt \
+            else "rejected_by_evaluation"
+        if adopt and authoritative:
             self.rt.approvals.request("evolution", exp_id, f"Promote code change '{proposal['title'][:80]}': "
                                                            f"{comparison['reason'][:200]}", requested_by="agent")
         self._update(exp_id, status=status, changed_files=dumps(changed), baseline=dumps(baseline),
@@ -477,7 +487,8 @@ class EvolutionEngine:
         self.rt.audit.record("agent", "evolution.evaluated",
                              f"Patch {exp_id}: recommend {comparison['recommendation']} ({comparison['reason'][:120]})",
                              data={"experiment_id": exp_id, "tests_ok": tests["ok"]})
-        self._cleanup(exp_id, delete_branch=status != "awaiting_approval")
+        # an experimental pass keeps its branch so the operator can inspect the change by hand
+        self._cleanup(exp_id, delete_branch=status not in ("awaiting_approval", "evaluated_experimental"))
         return self.get(exp_id)
 
     @staticmethod
@@ -509,6 +520,9 @@ class EvolutionEngine:
         exp = self.get(exp_id)
         if not exp or exp["status"] != "awaiting_approval":
             raise EvolutionError(f"experiment {exp_id} is not awaiting approval")
+        if approve and exp["proposal"].get("kind") == "code_patch" and not self.rt.policy.approval.code_promotion_enabled:
+            raise EvolutionError("code promotion is disabled until the process-separated evaluation authority is "
+                                 "implemented and validated (approval.code_promotion_enabled = false)")
         appr = self.rt.approvals.for_ref(exp_id)
         if appr and appr["status"] == "pending":
             self.rt.approvals.decide(appr["id"], approve, note)

@@ -66,7 +66,9 @@ class Runtime:
         return {"backend": self.sandbox.name, "isolation": self.sandbox.isolation}
 
 
-def build_runtime(settings: Settings | None = None, provider: ModelProvider | None = None) -> Runtime:
+def build_runtime(settings: Settings | None = None, provider: ModelProvider | None = None,
+                  housekeeping: bool = True) -> Runtime:
+    """housekeeping=False: for a second, read-mostly runtime next to a running server (no startup sweep)."""
     settings = settings or Settings()
     settings.ensure_dirs()
     db = Database(settings.db_path)
@@ -92,8 +94,9 @@ def build_runtime(settings: Settings | None = None, provider: ModelProvider | No
     executor = ToolExecutor(db, governor, audit, tools)
     rt = Runtime(settings, db, audit, policy, governor, memory, skills, approvals, tools, executor, sandbox,
                  provider, ok, problems)
-    from .governance.storage import housekeeping
-    rt.storage_report = housekeeping(rt)
+    if housekeeping:
+        from .governance.storage import housekeeping as _hk
+        rt.storage_report = _hk(rt)
     audit.record("system", "system.startup",
                  f"Runtime started (sandbox={rt.sandbox_info()['backend']}, model={provider.name}:{provider.model}, "
                  f"integrity={'ok' if ok else 'FAILED'})")

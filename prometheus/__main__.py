@@ -9,6 +9,8 @@
   python -m prometheus hardware                      # hardware assessment + model recommendation
   python -m prometheus capabilities [--markdown]     # capability registry
   python -m prometheus ollama-check [--routing r.json] # verify the Ollama server and models
+  python -m prometheus setup [--model M] [--ollama-url U] [--no-prompt]  # guided local activation
+  python -m prometheus first-session [--wait]        # Directive 003A developmental session
 """
 
 from __future__ import annotations
@@ -26,6 +28,11 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("serve")
     s.add_argument("--host", default="127.0.0.1")
     s.add_argument("--port", type=int, default=8765)
+    s.add_argument("--open", action="store_true", help="open Mission Control in the default browser")
+    st = sub.add_parser("setup")
+    st.add_argument("--model", default=None, help="override the recommended model")
+    st.add_argument("--ollama-url", default=None)
+    st.add_argument("--no-prompt", action="store_true", help="detect and recommend only; change nothing")
     r = sub.add_parser("run")
     r.add_argument("objective")
     i = sub.add_parser("integrity")
@@ -43,6 +50,9 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("hardware")
     cp = sub.add_parser("capabilities")
     cp.add_argument("--markdown", action="store_true")
+    fs = sub.add_parser("first-session")
+    fs.add_argument("--server", default="http://127.0.0.1:8765", help="Mission Control URL, if running")
+    fs.add_argument("--spec", default=None)
     oc = sub.add_parser("ollama-check")
     oc.add_argument("--routing", default=None)
     a = ap.parse_args(argv)
@@ -55,6 +65,12 @@ def main(argv: list[str] | None = None) -> int:
         app = create_app(settings)
         print(f"PROMETHEUS Mission Control on http://{a.host}:{a.port}")
         print(f"Operator token: {app.state.token}  (stored in {settings.token_path})")
+        import os
+        print(f"Server PID {os.getpid()}. Objectives keep running when the browser is closed; stop with Ctrl-C.")
+        if a.open:
+            import threading
+            import webbrowser
+            threading.Timer(1.5, webbrowser.open, args=(f"http://{a.host}:{a.port}/",)).start()
         uvicorn.run(app, host=a.host, port=a.port, log_level="warning")
         return 0
     if a.cmd == "run":
@@ -87,7 +103,16 @@ def main(argv: list[str] | None = None) -> int:
 
         from .evaluation.curriculum import DEFAULT_CURRICULUM, run_curriculum, to_markdown, write_result
         routing = json.loads(Path(a.routing).read_text()) if a.routing else settings.model_routing
+        if routing is None and a.provider is None and settings.db_path.is_file():
+            from .db import Database
+            db = Database(settings.db_path)
+            saved = db.get_state("model_routing")  # the model the operator chose in `setup`
+            db.close()
+            routing = json.loads(saved) if saved else None
+            if routing and routing.get("default", {}).get("provider") != "ollama":
+                routing = None
         provider = a.provider or ("ollama" if routing else settings.model_provider)
+        print(f"Curriculum provider: {provider}; routing: {json.dumps(routing)}", file=sys.stderr)
         path = Path(a.curriculum) if a.curriculum else settings.project_root.joinpath(DEFAULT_CURRICULUM)
         res = run_curriculum(path, provider=provider, routing=routing,
                              only=a.only.split(",") if a.only else None)
@@ -134,6 +159,17 @@ def main(argv: list[str] | None = None) -> int:
         print("OK" if not problems else "FAILED:\n  " + "\n  ".join(sorted(set(problems))))
         print(f"installed: {installed}")
         return 0 if not problems else 1
+    if a.cmd == "first-session":
+        from pathlib import Path
+
+        from .evaluation.session import run_session
+        res = run_session(settings, Path(a.spec) if a.spec else None, server_url=a.server)
+        return 0 if res["evaluation"]["independently_verified"] else 1
+    if a.cmd == "setup":
+        from .activation import console_ask, run_setup
+        rep = run_setup(settings, ask=None if a.no_prompt else console_ask, model_override=a.model,
+                        ollama_url=a.ollama_url)
+        return 0 if rep["ready"] or a.no_prompt else 2
     if a.cmd == "token":
         from .api.app import load_or_create_token
         settings.ensure_dirs()

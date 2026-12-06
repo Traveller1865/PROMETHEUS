@@ -271,7 +271,8 @@ class NamespaceSandbox(Sandbox):
 
 class DockerSandbox(Sandbox):
     name = "docker"
-    isolation = "strong (unverified in V0.1): container, no network, read-only root, workspace mount only"
+    isolation = ("strong (not yet verified on a real Docker host): container, no network, read-only root, "
+                 "workspace mount only, non-root user, all capabilities dropped")
 
     @staticmethod
     def available() -> bool:
@@ -283,13 +284,22 @@ class DockerSandbox(Sandbox):
             return False
 
     def run_python(self, workspace: Path, script: str, args: list[str], timeout: int | None = None) -> SandboxResult:
+        import uuid
         timeout = timeout or self.policy.exec_timeout_seconds
-        argv = ["docker", "run", "--rm", "--network", "none", "--read-only", "--tmpfs", "/tmp:size=16m",
-                "--memory", f"{self.policy.max_memory_mb}m", "--cpus", "1", "--pids-limit", "64",
+        name = f"prometheus-job-{uuid.uuid4().hex[:12]}"
+        argv = ["docker", "run", "--rm", "--name", name, "--network", "none", "--read-only",
+                "--tmpfs", "/tmp:size=16m", "--memory", f"{self.policy.max_memory_mb}m",
+                "--memory-swap", f"{self.policy.max_memory_mb}m", "--cpus", "1",
+                "--pids-limit", str(self.policy.max_processes),
+                "--ulimit", f"fsize={self.policy.max_file_mb * 1024 * 1024}",
                 "--user", "65534:65534", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
                 "-v", f"{workspace.resolve()}:/work", "-w", "/work", self.policy.docker_image,
                 "python", "-I", "-B", script, *args]
-        return self._spawn(argv, workspace, timeout + 15, env=dict(os.environ), preexec=False)
+        try:
+            return self._spawn(argv, workspace, timeout + 15, env=dict(os.environ), preexec=False)
+        finally:
+            # Killing the docker CLI does not stop the container: remove it explicitly (no-op if already gone).
+            subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=30)
 
 
 class SubprocessSandbox(Sandbox):

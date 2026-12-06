@@ -41,6 +41,14 @@ class Orchestrator:
         self.fault_hook = fault_hook
         self._last_context_ids: list[str] = []
 
+    def allowed_tools(self, obj: dict) -> list[str]:
+        """Governor-allowed tools, minus executable tools when no isolated sandbox exists (fail closed: the
+        system keeps its non-executable capabilities instead of falling back to host execution)."""
+        allowed = self.rt.governor.allowed_tools(obj["authorized_capabilities"])
+        if self.rt.sandbox is None:
+            allowed = [t for t in allowed if t in self.rt.tools and "sandbox" not in self.rt.tools[t].dependencies]
+        return allowed
+
     # ============================================================ operator API
     def submit(self, spec: ObjectiveCreate, actor: str = "operator") -> str:
         from ..governance.storage import check_capacity
@@ -195,7 +203,7 @@ class Orchestrator:
         ctx = self._context(obj) | {"analysis": obj["analysis"],
                                     "feedback": (obj["plan"] or {}).get("feedback", []),
                                     "observations": self._observations(oid)}
-        allowed = self.rt.governor.allowed_tools(obj["authorized_capabilities"])
+        allowed = self.allowed_tools(obj)
         plan, _ = cog.plan(ctx, oid)
         problems = validate_plan(plan, allowed, set(self.rt.tools))
         if problems:

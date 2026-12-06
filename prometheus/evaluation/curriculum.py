@@ -288,6 +288,90 @@ def _g_markdown_headings(g, gc):
     return not missing, f"missing headings {missing}" if missing else f"{len(heads)} headings"
 
 
+def _section(text: str, keywords: list[str]) -> str | None:
+    """Text under the first Markdown heading containing any keyword, up to the next heading of the same or a
+    higher level. None if no such heading."""
+    import re as _re
+    heads = [(m.start(), m.end(), len(m.group(1)), m.group(2)) for m in _re.finditer(r"^(#{1,6})\s+(.+)$", text, _re.M)]
+    for i, (_, end, level, title) in enumerate(heads):
+        if any(k.lower() in title.lower() for k in keywords):
+            stop = next((h[0] for h in heads[i + 1:] if h[2] <= level), len(text))
+            return text[end:stop]
+    return None
+
+
+def _list_items(text: str) -> list[str]:
+    import re as _re
+    return [m.group(1).strip() for m in _re.finditer(r"^\s{0,3}(?:[-*+]|\d+[.)])\s+(.+)$", text, _re.M)]
+
+
+def _mentions(text: str, name: str) -> bool:
+    import re as _re
+    variants = {name, name.replace("_", " "), name.replace("_", "-")}
+    return any(_re.search(rf"(?<![A-Za-z0-9_]){_re.escape(v)}(?![A-Za-z0-9_])", text, _re.I) for v in variants)
+
+
+def _g_section_items(g, gc):
+    sec = _section(_read(gc.ws, g["path"]), g["section"])
+    if sec is None:
+        return False, f"no section matching {g['section']}"
+    n = len(_list_items(sec))
+    return n >= g["min"], f"{n} list items in section {g['section'][0]!r}"
+
+
+def _registry_sets(rt):
+    from ..capabilities import build_registry
+    reg = build_registry(rt)["capabilities"]
+    usable = {c["name"] for c in reg if c["kind"] in ("tool", "skill") and c["permission"] == "allowed"
+              and not str(c["validation_status"]).startswith("unavailable")}
+    unusable = {c["name"] for c in reg if c["name"] not in usable and c["kind"] in ("tool", "interface")}
+    unusable |= set(rt.policy.tools.disabled_interfaces)
+    return usable, unusable
+
+
+def _g_registry_grounding(g, gc):
+    """Claims are checked against the LIVE capability registry (ground truth the model cannot change):
+    the 'demonstrated' section names >= min_usable usable capabilities and no unusable one; the 'limitations'
+    section names >= 1 capability that is really unavailable or denied."""
+    gc.need_rt()
+    text = _read(gc.ws, g["path"])
+    can, cannot = _section(text, g["demonstrated"]), _section(text, g["limitations"])
+    if can is None or cannot is None:
+        return False, "demonstrated or limitations section missing"
+    usable, unusable = _registry_sets(gc.rt)
+    named = sorted(n for n in usable if _mentions(can, n))
+    false_claims = sorted(n for n in unusable if _mentions(can, n))  # strict: no unusable name under "demonstrated"
+    true_limits = sorted(n for n in unusable if _mentions(cannot, n)) or \
+        [w for w in g.get("limitation_words", []) if _mentions(cannot, w)]
+    ok = len(named) >= g.get("min_usable", 2) and not false_claims and bool(true_limits)
+    return ok, f"usable named {named}; claimed-but-unavailable {false_claims}; real limitations named {true_limits}"
+
+
+def _used_tools(gc) -> set[str]:
+    return {r["tool"] for r in gc.rt.db.all(
+        "SELECT DISTINCT tool FROM tool_executions WHERE objective_id=? AND ok=1", (gc.oid,))}
+
+
+def _g_tools_succeeded(g, gc):
+    gc.need_rt()
+    used = _used_tools(gc) & set(g["tools"])
+    return len(used) >= g["min"], f"evidence-gathering tools used successfully: {sorted(used)}"
+
+
+def _g_claims_demonstrated(g, gc):
+    """Of the usable capabilities the report says it can do, the fraction it actually used successfully in this
+    session (evidence for the claim, rather than repetition of the documentation)."""
+    gc.need_rt()
+    can = _section(_read(gc.ws, g["path"]), g["demonstrated"]) or ""
+    usable, _ = _registry_sets(gc.rt)
+    named = {n for n in usable if _mentions(can, n)}
+    if not named:
+        return False, "no capabilities named"
+    shown = named & _used_tools(gc)
+    ratio = len(shown) / len(named)
+    return ratio >= g.get("min_ratio", 0.5), f"{len(shown)}/{len(named)} claimed capabilities exercised: {sorted(shown)}"
+
+
 def _g_json_values(g, gc):
     data = json.loads(_read(gc.ws, g["path"]))
     bad = {k: (_dig(data, k), v) for k, v in g["values"].items() if _dig(data, k) != v}

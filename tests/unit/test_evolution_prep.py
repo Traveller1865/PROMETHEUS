@@ -98,6 +98,17 @@ def test_patch_evaluation_promotion_and_rollback(git_project, tmp_path):
     assert good
     exp = evo.submit_patch("clearer calculate description", "wording", good, proposed_by="operator")
     exp = evo.evaluate_patch(exp["id"], test_paths=["tests/unit/test_tools.py"])
+    # Default policy (Directive 003A): a passing evaluation is experimental evidence, never approval.
+    assert exp["status"] == "evaluated_experimental", exp.get("error") or exp["comparison"]
+    assert exp["comparison"]["authoritative"] is False and "non-authoritative" in exp["recommendation"]
+    assert not rt.approvals.list("pending")
+    with pytest.raises(Exception):
+        evo.decide(exp["id"], approve=True)
+    # The promotion mechanics themselves stay tested with the switch ON (an operator-only setting).
+    rt.policy = rt.policy.model_copy(update={"approval": rt.policy.approval.model_copy(
+        update={"code_promotion_enabled": True})})
+    exp = evo.submit_patch("clearer calculate description", "wording", good, proposed_by="operator")
+    exp = evo.evaluate_patch(exp["id"], test_paths=["tests/unit/test_tools.py"])
     assert exp["status"] == "awaiting_approval", exp.get("error") or exp["comparison"]
     assert exp["comparison"]["tests"]["ok"] and not exp["comparison"]["regressions"]
     # the authoritative numbers are the host-side verified ones, not what the candidate's process reported

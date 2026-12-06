@@ -1,5 +1,8 @@
 # Architecture — PROMETHEUS V0.2
 
+Trust boundaries (Guardian / Intelligence / Laboratory): `TRUST_BOUNDARIES.md`. Sandbox guarantees:
+`SANDBOX_GUARANTEES.md`. Evaluation authority status: `INDEPENDENT_EVALUATION.md`.
+
 ## Shape of the system
 
 One Python process. One SQLite database. One background worker thread. A static web dashboard.

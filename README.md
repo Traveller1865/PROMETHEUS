@@ -13,11 +13,21 @@ workflows — all under a protected human-controlled governance layer.
 > self-model, structured learning, and a protected cognitive curriculum to measure real models. **No real-model
 > results exist yet**: the development environment cannot run Ollama. See `docs/COGNITIVE_BASELINE.md`.
 
-## Quick start
+## Install on your computer
+
+See **`docs/LOCAL_INSTALLATION.md`**: `bash scripts/setup.sh` (Windows: `scripts\setup.ps1`) detects your hardware,
+recommends a local model, and asks before every download or change. Then run `bash scripts/start.sh` and
+`python -m prometheus first-session`.
+
+> **Release status:** V0.2.0 is an **infrastructure release**, not a validated intelligence release. Code
+> promotion by the evolution engine is disabled until the evaluator is process-separated
+> (`docs/INDEPENDENT_EVALUATION.md`). Trust boundaries: `docs/TRUST_BOUNDARIES.md`.
+
+## Quick start (development)
 
 ```bash
 pip install -e ".[dev]"          # fastapi, uvicorn, pydantic, pytest, httpx
-python -m pytest                 # 82 tests, ~25 s (namespace-sandbox tests skip if unshare is unavailable)
+python -m pytest                 # full suite (namespace-sandbox tests skip without unshare) (namespace-sandbox tests skip if unshare is unavailable)
 python -m prometheus serve       # Mission Control at http://127.0.0.1:8765 ; prints the operator token
 ```
 
