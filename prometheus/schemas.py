@@ -93,15 +93,26 @@ class Counters(BaseModel):
 
 
 # --------------------------------------------------------- cognitive outputs
+class DurableFact(BaseModel):
+    statement: str = Field(description="A lasting fact or preference about the operator, phrased for future use")
+    verbatim_quote: str = Field(description="The exact words from the objective text that state it")
+
+
 class ObjectiveAnalysis(BaseModel):
-    intent: str = Field(description="Short label for the kind of objective")
+    intent: str = Field(description="Short snake_case label for the kind of objective")
     summary: str
+    desired_outcome: str = ""
     requirements: list[str] = []
     constraints: list[str] = []
     missing_information: list[str] = []
     required_capabilities: list[str] = []
+    capability_gaps: list[str] = Field(default=[], description="Needed capabilities that are unavailable or not permitted")
+    durable_facts: list[DurableFact] = Field(default=[], description="Facts/preferences the operator states that "
+                                             "should be remembered for FUTURE objectives (not task details)")
     feasible: bool = True
     reason_if_infeasible: str | None = None
+    proposed_path_forward: str | None = Field(default=None, description="If infeasible: what the human could do or "
+                                              "provide so the objective can be achieved")
 
 
 class PlannedTask(BaseModel):
@@ -111,6 +122,8 @@ class PlannedTask(BaseModel):
     args: dict[str, Any] = {}
     depends_on: list[str] = []
     critical: bool = True
+    replan_after: bool = Field(default=False, description="Re-plan after this task succeeds, using its output "
+                                                          "(e.g. after reading a file whose content decides next steps)")
 
 
 class SuccessCheck(BaseModel):
@@ -143,8 +156,13 @@ class FailureReflection(BaseModel):
 
 
 class Lessons(BaseModel):
+    """The model's reflection on a concluded objective. Everything here is UNVERIFIED (trust=generated)."""
     outcome_summary: str
     lessons: list[str] = []
+    reusable_knowledge: list[str] = Field(default=[], description="Facts or methods worth remembering")
+    skill_candidates: list[str] = Field(default=[], description="Code from this objective worth making a reusable skill")
+    inefficiencies: list[str] = Field(default=[], description="Wasted or unnecessary actions observed")
+    proposed_improvements: list[str] = Field(default=[], description="Changes to PROMETHEUS that would have helped")
 
 
 class ImprovementProposal(BaseModel):

@@ -156,6 +156,7 @@ def test_exp005_controlled_self_improvement(git_project, tmp_path):
     assert rt.integrity_ok, rt.integrity_problems
     wf = git_project / "prometheus/workflows/default.json"
     head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=git_project, capture_output=True, text=True).stdout
+    v0 = json.loads(wf.read_text())["version"]
     evo = EvolutionEngine(rt)
     exp = evo.run_experiment()
     assert exp["status"] == "awaiting_approval", exp.get("error")
@@ -173,7 +174,7 @@ def test_exp005_controlled_self_improvement(git_project, tmp_path):
     # Human approves -> promoted via git merge; then rollback restores
     exp = evo.decide(exp["id"], approve=True)
     assert exp["status"] == "promoted" and json.loads(wf.read_text())["plan_critique"] is False
-    assert json.loads(wf.read_text())["version"] == 2
+    assert json.loads(wf.read_text())["version"] == v0 + 1
     exp = evo.rollback(exp["id"])
     assert exp["status"] == "rolled_back" and json.loads(wf.read_text())["plan_critique"] is True
     rt.db.close()

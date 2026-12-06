@@ -27,6 +27,7 @@ class ModelUsage(BaseModel):
     prompt_tokens: int
     completion_tokens: int
     latency_ms: int
+    warnings: list[str] = []   # e.g. suspected context truncation
 
 
 class ModelResponse(BaseModel):
@@ -35,7 +36,11 @@ class ModelResponse(BaseModel):
 
 
 class ModelError(Exception):
-    pass
+    """Provider failure. `kind` distinguishes environment problems from model behaviour."""
+
+    def __init__(self, message: str, kind: str = "provider_error"):
+        super().__init__(message)
+        self.kind = kind  # unavailable | model_not_found | timeout | provider_error
 
 
 class ModelProvider(ABC):

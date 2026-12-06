@@ -52,3 +52,15 @@ interrupted mid-execution.
 3. A human adds it to `[tools].enabled` in `config/governance.toml` and re-seals. Until then it is denied.
 4. Add unit tests for confinement, failure modes and audit records.
 External-content tools must label their outputs `untrusted_external`.
+
+
+## V0.2 additions
+
+| Tool | Effect | Limits |
+|---|---|---|
+| `source_list(path="prometheus", pattern="*.py")` | lists project files | read-only; `.git`, `var/`, caches and secret-like names excluded |
+| `source_read(path, max_bytes=40000)` | reads one project file | same exclusions; confined to the project root |
+| `propose_code_change(title, rationale, diff_path)` | records a code proposal from a diff in the workspace | never applies; Level 0 paths refused; evaluation and promotion are operator actions |
+
+Every tool now declares `version`, `dependencies`, `limitations` and `validation` (verified/planned). These feed
+the capability registry and the planner's self-model.

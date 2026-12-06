@@ -14,7 +14,7 @@ from pathlib import Path
 
 MANIFEST_REL = "config/protected_manifest.json"
 # Files/dirs sealed. The manifest itself is excluded (it cannot contain its own hash).
-PROTECTED_ROOTS = ("config/governance.toml", "prometheus/governance", "tests/protected", "evals")
+PROTECTED_ROOTS = ("config/governance.toml", "prometheus/governance", "prometheus/evaluation", "tests/protected", "evals")
 
 
 def _iter_files(root: Path):

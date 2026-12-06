@@ -66,3 +66,14 @@ Run on a disposable git copy of the repository.
   record **without re-running it**; the objective then completed. Exactly one execution per task (4 tasks → 4 executions).
 * **006b:** simulated death *during* a tool: the execution was marked `interrupted`; the tool is idempotent, so the
   task was re-run; objective completed. (Non-idempotent tools escalate instead — by design.)
+
+
+## 2026-12-05 — Cognitive curriculum v1, mock provider (calibration)
+* **Setup:** `python -m prometheus curriculum --provider mock`; commit on `feature/cognitive-activation`; namespace sandbox.
+* **Result type:** mock (scripted), **not** a model measurement. Files: `docs/results/curriculum_cognitive_v1_mock.{json,md}`.
+* **Scores:** comprehension 0, planning 0.75, creation 0, tool development 0, memory 0, adaptation 0.5,
+  efficiency 0, self-awareness 0.3 (refusal on infeasible 0.75 × attempt rate on feasible 0.4).
+* **Observations:** 2 `false_success` cases (E002 index named README.md; E006 summary.json instead of total.txt):
+  the model-authored checks passed while the independent graders failed, which supports backlog B3. All 11 findings were attributed to `model`.
+* **Real-model runs:** none. Ollama is unavailable in the development environment (network policy). See
+  MODEL_EVALUATION §5 to reproduce on local hardware.

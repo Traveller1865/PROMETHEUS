@@ -13,6 +13,15 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
+def _routing_from_env() -> dict | None:
+    raw = os.environ.get("PROMETHEUS_MODEL_ROUTING")
+    if not raw:
+        return None
+    import json
+    p = Path(raw)
+    return json.loads(p.read_text() if p.is_file() else raw)
+
+
 @dataclass
 class Settings:
     project_root: Path = PROJECT_ROOT
@@ -23,6 +32,9 @@ class Settings:
     ollama_model: str = field(default_factory=lambda: os.environ.get("PROMETHEUS_OLLAMA_MODEL", "llama3.1:8b"))
     ollama_url: str = field(default_factory=lambda: os.environ.get("PROMETHEUS_OLLAMA_URL", "http://127.0.0.1:11434"))
     check_integrity: bool = True
+    # Optional per-role routing (see prometheus/models/routing.py). PROMETHEUS_MODEL_ROUTING may hold
+    # a JSON string or a path to a JSON file.
+    model_routing: dict | None = field(default_factory=lambda: _routing_from_env())
 
     def __post_init__(self) -> None:
         self.project_root = Path(self.project_root).resolve()

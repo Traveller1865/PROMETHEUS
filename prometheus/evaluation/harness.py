@@ -25,14 +25,16 @@ from ..db import loads
 from ..schemas import ObjectiveCreate
 
 
-def run_suite(suite_path: Path, workflow_path: Path, provider: str = "mock") -> dict:
+def run_suite(suite_path: Path, workflow_path: Path, provider: str = "mock", home: Path | None = None) -> dict:
+    """Run the suite. With `home`, the run's database and workspaces are kept there for independent
+    host-side verification (evaluation/verify.py); otherwise a throw-away directory is used."""
     from ..objectives import Orchestrator
     from ..runtime import build_runtime
 
     suite = json.loads(Path(suite_path).read_text())
     results = []
-    with tempfile.TemporaryDirectory(prefix="prometheus-bench-") as home:
-        settings = Settings(home=Path(home), workflow_path=Path(workflow_path), model_provider=provider,
+    with tempfile.TemporaryDirectory(prefix="prometheus-bench-") as tmp_home:
+        settings = Settings(home=Path(home or tmp_home), workflow_path=Path(workflow_path), model_provider=provider,
                             check_integrity=False)
         rt = build_runtime(settings)
         orch = Orchestrator(rt)
@@ -87,8 +89,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--workflow", required=True)
     ap.add_argument("--provider", default="mock")
     ap.add_argument("--out")
+    ap.add_argument("--home", help="keep the run here for independent verification")
     a = ap.parse_args(argv)
-    result = run_suite(Path(a.suite), Path(a.workflow), a.provider)
+    result = run_suite(Path(a.suite), Path(a.workflow), a.provider, Path(a.home) if a.home else None)
     text = json.dumps(result, indent=2)
     if a.out:
         Path(a.out).write_text(text)

@@ -68,3 +68,100 @@ Format: decision · rationale · alternatives considered · limitations / revisi
 
 ### D-015 Budget windows on human resume
 * **Rationale:** an escalation for budget exhaustion must be resumable without losing totals; baselines record the operator's grant explicitly (`human_interventions` counted).
+
+## V0.2 — Directive 002 (cognitive activation)
+
+### D-016 Authoritative repository and branch workflow
+* **Decision:** `Traveller1865/PROMETHEUS` is authoritative. `main` is the stable branch; work happens on feature
+  branches and lands through PRs gated by the `regression-tests` CI check. The redundant copy on the Test-Git
+  branch was removed in a normal commit; history was not rewritten.
+* **Limitations:** the integration was refused (HTTP 403) when creating releases and branch protection. CONTRIBUTING.md
+  gives the manual steps.
+
+### D-017 Explicit Ollama context window and classified provider errors
+* **Rationale:** Ollama's default context (2–4k tokens) silently truncates PROMETHEUS prompts, which would make
+  architecture failures look like model failures. Errors are classified so attribution can separate the
+  environment from the model.
+* **Alternatives:** OpenAI-compatible endpoint (loses `format` JSON-schema support on some versions); streaming
+  (unneeded for JSON phases).
+
+### D-018 Per-role routing instead of a single model
+* **Rationale:** phases differ in difficulty and frequency; on CPU-only machines the latency budget favours a small
+  model for short phases. Routing is configuration, so curriculum runs can compare mixes without code changes.
+
+### D-019 The capability registry is derived from live state, never hand-maintained
+* **Rationale:** a self-model that drifts from reality causes fabrication or needless refusal. Deriving it from the
+  policy, tool contracts, sandbox and history keeps it true by construction.
+
+### D-020 Facts by code, interpretations by model; durable facts need a verbatim quote
+* **Rationale:** the directive forbids unverified AI conclusions becoming authoritative. Quote verification is a cheap,
+  deterministic faithfulness test for operator facts. Lessons stay candidates until validated.
+* **Limitations:** a faithful quote can still be over-generalised by the model's paraphrase (the quote is stored
+  with the statement so a human can see both).
+
+### D-021 Evaluation package, CI and packaging become Level 0
+* **Rationale:** the graders and the deployment controls must be outside autonomous authority. Otherwise a code
+  proposal could weaken its own judge.
+
+### D-022 Independent curriculum graders with hidden ground truth; mock results are labelled calibration
+* **Rationale:** the model's own checks cannot measure the model. Held-out inputs catch overfitting to the visible
+  example. Labelling prevents mock numbers from being mistaken for intelligence measurements.
+
+### D-023 Code proposals: Level 1 only, operator-started sandboxed evaluation, human promotion
+* **Rationale:** the directive permits inspection and proposals, not unrestricted modification. Evaluation runs
+  inside the sandbox because the code is AI-written. The baseline is measured in the same worktree before the patch,
+  so the comparison is fair. A static security review flags risky additions for the human. It never auto-approves.
+* **Alternatives:** automatic evaluation on submission (rejected: it spends resources without a human in the loop at
+  this stage); host-side test runs (rejected: they execute untrusted code unsandboxed).
+
+### D-024 No real-model results fabricated
+* **Context:** the development environment cannot reach or install Ollama (network policy).
+* **Decision:** ship the contract-tested integration, the measuring instrument and reproducible instructions. Leave
+  the real baseline table empty until it is measured on the operator's hardware.
+
+## V0.2 review — Directive 003
+
+### D-025 Host-side verification is the authoritative evaluation verdict
+* **Context:** red-team review of PR #1 showed a candidate patch could forge both its test verdict and its
+  benchmark result, because they ran in-process with the candidate.
+* **Decision:** pass/fail is decided by trusted code outside the sandbox: JUnit with required protected test
+  names, and a host re-grading of artifacts against the live sealed suite. Candidate-process numbers are labelled
+  `candidate-reported`. Test-runner configuration files are refused in patches.
+* **Alternatives:** trusting exit codes (rejected: forged by a conftest hook); separate judge process (preferred
+  long term, deferred: larger change; residual risk documented in EVOLUTION_PROTOCOL).
+
+### D-026 Resource limits enforced by a watchdog; storage caps fail closed
+* **Context:** two disk-exhaustion incidents during development (a recursive copy of the project into itself).
+* **Decision:** rlimits for memory/CPU/file size/open files plus a per-job watchdog for workspace bytes, file count
+  and process count (kills the whole process group). New objectives are refused (HTTP 507) when total workspace
+  storage exceeds `[storage].max_total_workspaces_mb`; the worker advances at most `max_concurrent_objectives`;
+  stale evaluation scratch is swept at startup and interrupted evaluations are marked as errors.
+* **Not chosen:** RLIMIT_NPROC (counts every process of the uid, not the job, so it would break unrelated work).
+
+### D-027 Held-out evaluation material is unreadable by the system
+* **Decision:** `source_read`/`source_list` refuse `evals/`, `tests/`, `experiments/` and `docs/results/`, so the
+  system cannot learn the answers to its evaluations by reading them (Directive 003 §5).
+
+## Directive 003A
+
+### D-028 Code promotion disabled until a process-separated judge exists
+* **Context:** the in-process test-reporting vulnerability (EVOLUTION_PROTOCOL, residual risk) is unresolved.
+* **Decision:** Level 0 switch `approval.code_promotion_enabled = false`. Evaluations are experimental evidence.
+  Promotion mechanics remain tested with the switch on, in a test-only policy override.
+* **Exit condition:** the acceptance tests in `INDEPENDENT_EVALUATION.md` pass and an independent review is done;
+  then a human changes the setting.
+
+### D-029 Guardian / Intelligence / Laboratory as logical trust boundaries
+* **Decision:** document the boundaries and module mapping now (`TRUST_BOUNDARIES.md`), with an honest status per
+  boundary. No physical split yet. Rule: Guardian modules do not import Intelligence modules (one documented
+  exception).
+
+### D-030 Setup detects, recommends and asks; it never installs system software
+* **Decision:** the guided setup only downloads (Docker image, Ollama models) after a yes/no per item, and only
+  through tools the operator already installed. It does not install Ollama or Docker and does not change OS
+  security settings.
+
+### D-031 First session graded against the live capability registry
+* **Decision:** an open-ended self-assessment is graded on verifiable properties: claims match the registry on this
+  host, conclusions rest on successful inspection actions, and the required structure is present. The value of
+  the proposals is judged by a human. The deliverable spec adds only a file name and section names.

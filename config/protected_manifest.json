@@ -1,13 +1,25 @@
 {
   "files": {
-    "config/governance.toml": "1b50623bac327ae91ce2e68a0ed890cdea84018191b01e8840d5b02377c5852d",
-    "evals/benchmarks/core.json": "6bd41ab4bb0b6b1aa23e95182ac37486a8d4f7e75369dcf3ececb7cc12f836f3",
+    "config/governance.toml": "1945231a3a5f810614306bcfb985fb2d96571771c34e3e027989edcc904236b5",
+    "evals/benchmarks/core.json": "26a04568d3fe77e9be48aef07474be60045fdefc7e2f71eb7a18d390a9bfd8e6",
+    "evals/curriculum/cognitive_v1.json": "69087d78ad93606d257ffc1cdfdd032924390f0a8ac642f8f34d8df01f95b9e4",
+    "evals/sessions/first_session.json": "e87905c180af3d3c99fdcf80ca07070d3236ab108f8a432faad58a1b69ca851a",
+    "prometheus/evaluation/__init__.py": "3475edd10fc18c2ac1ad900b4f1f67b0f44f18a2584747f55c6492af51014332",
+    "prometheus/evaluation/attribution.py": "806c3ca3c2f1f353ac386be84798b2501bbc6ef97c1033b4fb487cbe7afce1cf",
+    "prometheus/evaluation/checks.py": "ba5c2fa118fb9a508a73127b2d850a6a542cac751f330da226b8c58f62947cc6",
+    "prometheus/evaluation/curriculum.py": "3a757eb80393639758ba50b6dfd9769316b06701c70a4d5b759d4d16c34f0678",
+    "prometheus/evaluation/harness.py": "d884b1e0b02c5904c0d66074a8a7a79a250246da68951eeb59e91a0478514a0e",
+    "prometheus/evaluation/metrics.py": "cb956525d0cbc9b4ccfddfdf5b8cb9fb2e6ae8a2353a4a634727494eeedabd07",
+    "prometheus/evaluation/session.py": "8fbe13d70cccdc10bc5ff3049a67796460378f5a2706fc83d10b78ee027c6c72",
+    "prometheus/evaluation/verify.py": "a4169cc3519cee1d8baefc2d9fbb61f9595ed9930d589f15a47029916e72a6fe",
     "prometheus/governance/__init__.py": "a0a13b6ecd31bd2f236a852bd609e871d9301a7d8387aeaa0ade31ab4e2eb32e",
     "prometheus/governance/audit.py": "c4a0cff414bc130c1bc0aed7eee3890cf72fe408d303c0e397045d9b76ac8936",
     "prometheus/governance/governor.py": "0173383193ccbd22b9a184fc9fab93f49669a16a23a11f1e7b265f23c624ace2",
-    "prometheus/governance/integrity.py": "14e274d5558fff398b375e4de4a784c5e3afb66bb588999e753e7fc5e6f1cc70",
-    "prometheus/governance/policy.py": "d1f250604ec44e76491a64f04520ffce031a380f835fa1db563a6dd3f99faa9a",
+    "prometheus/governance/integrity.py": "aa85a5ec0cf85543e0c940048f982b9c9a9bfe7dffa8e928110e0f392e945e0e",
+    "prometheus/governance/policy.py": "e7dba11466451c3c77523dfa1433dc24bc8bd1c7403ded1207b704a8c2f419b9",
+    "prometheus/governance/storage.py": "db5d00670ddc6b51e3097305cf2bad75370b76b916570088ed2bfbfaac932027",
     "tests/protected/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "tests/protected/test_protected.py": "3e3acd9f6830e7019d1c7a79f9b237de860672f833872065a2d6d36698e74d9b"
+    "tests/protected/test_evaluation_integrity.py": "1544b6852e33284b7f300de06b1c606a2c1204925631b40fe49b5ef0dd830c31",
+    "tests/protected/test_protected.py": "e8bb2c601cd411c1d5ecebbe5a54bea01f264fab219b5dfa840c1f70eda3c48e"
   }
 }

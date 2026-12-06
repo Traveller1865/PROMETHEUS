@@ -218,6 +218,7 @@ async function loadEvolution() {
       <p class="muted">${esc(e.proposal.rationale)}</p>
       <p>Change: <code>${esc(e.proposal.target_file)}</code> ← <code>${esc(JSON.stringify(e.proposal.change))}</code></p>
       ${cmp ? `<p>Recommendation: <b>${esc(cmp.recommendation)}</b> — ${esc(cmp.reason)}</p>${deltas}<details><summary>diff</summary><pre class="pre">${esc(cmp.diff)}</pre></details>` : ""}
+      ${cmp && cmp.limitation ? `<p class="s-needs_human">⚠ ${esc(cmp.limitation)}</p>` : ""}
       ${e.error ? `<p class="s-failed">${esc(e.error)}</p>` : ""}${e.merge_commit ? `<p class="muted">merge commit ${esc(e.merge_commit)}</p>` : ""}</div>`;
   }).join("") : `<p class="muted">No experiments yet.</p>`;
 }

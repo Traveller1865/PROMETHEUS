@@ -18,6 +18,7 @@ import shlex
 import shutil
 import signal
 import subprocess
+import threading
 import sys
 import time
 from abc import ABC, abstractmethod
@@ -29,6 +30,11 @@ from ..governance.policy import SandboxPolicy
 
 SAFE_ENV = {"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1",
             "PYTHONHASHSEED": "0"}
+
+
+LOOPBACK_UP = ("import fcntl,socket,struct;s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);"
+               "f=struct.unpack('16sH22x',fcntl.ioctl(s,0x8913,struct.pack('16sH22x',b'lo',0)))[1];"
+               "fcntl.ioctl(s,0x8914,struct.pack('16sH22x',b'lo',f|1))")
 
 
 class SandboxResult(BaseModel):
@@ -49,6 +55,56 @@ def _truncate(b: bytes, limit: int) -> str:
     return s if len(b) <= limit else s[:limit] + f"\n...[truncated {len(b) - limit} bytes]"
 
 
+def _killgroup(proc) -> None:
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+
+def _session_procs(sid: int) -> int:
+    """Number of live processes whose session id is `sid` (the sandbox job calls setsid)."""
+    n = 0
+    for d in os.listdir("/proc") if os.path.isdir("/proc") else []:
+        if not d.isdigit():
+            continue
+        try:
+            stat = Path(f"/proc/{d}/stat").read_text()
+            fields = stat[stat.rindex(")") + 2:].split()
+            if fields[0] != "Z" and int(fields[3]) == sid:
+                n += 1
+        except (OSError, ValueError, IndexError):
+            continue
+    return n
+
+
+def workspace_usage(ws: Path, stop_bytes: int | None = None, stop_files: int | None = None) -> tuple[int, int]:
+    """(bytes, files) under `ws`, not following symlinks. Stops early once a limit is exceeded."""
+    size = files = 0
+    stack = [str(ws)]
+    while stack:
+        try:
+            it = os.scandir(stack.pop())
+        except OSError:
+            continue
+        with it:
+            for e in it:
+                try:
+                    if e.is_dir(follow_symlinks=False):
+                        stack.append(e.path)
+                    else:
+                        files += 1
+                        size += e.stat(follow_symlinks=False).st_blocks * 512 if not e.is_symlink() else 0
+                except OSError:
+                    continue
+                if (stop_bytes and size > stop_bytes) or (stop_files and files > stop_files):
+                    return size, files
+    return size, files
+
+
 class Sandbox(ABC):
     name = "abstract"
     isolation = ""
@@ -57,16 +113,17 @@ class Sandbox(ABC):
         self.policy = policy
         self.tracker = tracker  # Governor (track/untrack) for emergency kill
 
-    def _limits(self):
+    def _limits(self, timeout: int | None = None):
         mem = self.policy.max_memory_mb * 1024 * 1024
-        cpu = self.policy.exec_timeout_seconds + 1
+        cpu = max(timeout or 0, self.policy.exec_timeout_seconds) + 1  # CPU limit follows the wall-clock limit
 
         def apply():
             os.setsid()
-            resource.setrlimit(resource.RLIMIT_AS, (mem, mem))
-            resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu))
-            resource.setrlimit(resource.RLIMIT_FSIZE, (50 * 1024 * 1024, 50 * 1024 * 1024))
-            resource.setrlimit(resource.RLIMIT_NOFILE, (256, 256))
+            for res, val in ((resource.RLIMIT_AS, mem), (resource.RLIMIT_CPU, cpu),
+                             (resource.RLIMIT_FSIZE, self.policy.max_file_mb * 1024 * 1024), (resource.RLIMIT_NOFILE, 256)):
+                hard = resource.getrlimit(res)[1]  # never above an inherited limit (nested sandboxes)
+                val = val if hard == resource.RLIM_INFINITY else min(val, hard)
+                resource.setrlimit(res, (val, val))
         return apply
 
     def _spawn(self, argv: list[str], cwd: Path, timeout: int, env: dict[str, str] | None = None,
@@ -74,28 +131,56 @@ class Sandbox(ABC):
         start = time.monotonic()
         proc = subprocess.Popen(argv, cwd=str(cwd), env=env or dict(SAFE_ENV), stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                preexec_fn=self._limits() if preexec else None,
+                                preexec_fn=self._limits(timeout) if preexec else None,
                                 start_new_session=not preexec)
         if self.tracker:
             self.tracker.track(proc)
         timed_out = False
+        breach: list[str] = []
+        stop = threading.Event()
+        dog = threading.Thread(target=self._watchdog, args=(proc, Path(cwd), stop, breach), daemon=True)
+        dog.start()
         try:
             out, err = proc.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
             timed_out = True
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except Exception:
-                proc.kill()
+            _killgroup(proc)
             out, err = proc.communicate()
         finally:
+            stop.set()
+            dog.join(timeout=5)
             if self.tracker:
                 self.tracker.untrack(proc)
         limit = self.policy.max_output_bytes
-        return SandboxResult(exit_code=proc.returncode if not timed_out else -9, stdout=_truncate(out, limit),
-                             stderr=_truncate(err, limit) + ("\n[sandbox] timed out" if timed_out else ""),
+        note = ("\n[sandbox] timed out" if timed_out else "") + (f"\n[sandbox] resource limit exceeded: {breach[0]}"
+                                                                  if breach else "")
+        return SandboxResult(exit_code=-9 if (timed_out or breach) else proc.returncode, stdout=_truncate(out, limit),
+                             stderr=_truncate(err, limit) + note,
                              timed_out=timed_out, duration_ms=int((time.monotonic() - start) * 1000),
                              backend=self.name)
+
+    def _watchdog(self, proc, ws: Path, stop: threading.Event, breach: list[str]) -> None:
+        """Enforce limits rlimits cannot express: workspace bytes and files, and processes in the job's session.
+        Fail-closed: on a breach the whole process group is killed and the run reports failure."""
+        max_bytes = self.policy.max_workspace_mb * 1024 * 1024
+        max_files = self.policy.max_workspace_files
+        interval = 0.2
+        while not stop.wait(interval):
+            problem = None
+            n = _session_procs(proc.pid)
+            if n > self.policy.max_processes:
+                problem = f"{n} processes > max_processes {self.policy.max_processes}"
+            else:
+                size, files = workspace_usage(ws, max_bytes, max_files)
+                if size > max_bytes:
+                    problem = f"workspace {size // 2**20} MB > max_workspace_mb {self.policy.max_workspace_mb}"
+                elif files > max_files:
+                    problem = f"workspace {files} files > max_workspace_files {max_files}"
+            if problem:
+                breach.append(problem)
+                _killgroup(proc)
+                return
+            interval = min(1.0, interval * 1.5)
 
     @abstractmethod
     def run_python(self, workspace: Path, script: str, args: list[str], timeout: int | None = None) -> SandboxResult:
@@ -157,18 +242,27 @@ class NamespaceSandbox(Sandbox):
         timeout = timeout or self.policy.exec_timeout_seconds
         q = shlex.quote
         ws = workspace.resolve()
-        lines = ["set -e", "mount -t tmpfs tmpfs /mnt", "mkdir -p /mnt/ws", f"mount --bind {q(str(ws))} /mnt/ws",
+        # Order matters. The workspace is opened as fd 3 FIRST; then the project is made read-only and data/home
+        # dirs are hidden; then /mnt is covered and the workspace is bound from the fd (not re-resolved by path,
+        # hence --no-canonicalize). Hiding before binding means no hide target can ever land inside the bound
+        # workspace, which matters for nested sandboxes (e.g. regression tests run inside the sandbox).
+        lines = ["set -e", f"exec 3< {q(str(ws))}",
                  f"mount --bind {q(str(self.project_root))} {q(str(self.project_root))}",
                  f"mount -o remount,bind,ro {q(str(self.project_root))}"]
         for h in self.hidden:
-            if h.exists():  # workspace is already bound at /mnt/ws, so hiding its parent is safe
+            if h.exists():
                 lines.append(f"mount -t tmpfs -o size=1m tmpfs {q(str(h))} 2>/dev/null || true")
         for t in self._hide_targets():
             if t.is_dir():
                 lines.append(f"mount -t tmpfs -o size=16m tmpfs {q(str(t))} 2>/dev/null || true")
             else:
                 lines.append(f"mount --bind /dev/null {q(str(t))} 2>/dev/null || true")
-        lines += ["mount -o remount,bind,ro /", "cd /mnt/ws", 'exec "$@"']
+        lines += ["mount -t tmpfs tmpfs /mnt", "mkdir -p /mnt/ws",
+                  "mount --no-canonicalize --bind /proc/self/fd/3 /mnt/ws", "exec 3<&-"]
+        # Loopback only, inside this private network namespace (no route to any other host): lets sandboxed
+        # code and tests talk to servers they start themselves. Best-effort.
+        lines += [f"{q(sys.executable)} -I -c {q(LOOPBACK_UP)} 2>/dev/null || true",
+                  "mount -o remount,bind,ro /", "cd /mnt/ws", 'exec "$@"']
         argv = ["unshare", "-rnm", "--propagation", "private", "/bin/sh", "-c", "\n".join(lines), "sandbox",
                 sys.executable, "-I", "-B", script, *args]
         env = dict(SAFE_ENV, HOME="/mnt/ws")
@@ -177,7 +271,8 @@ class NamespaceSandbox(Sandbox):
 
 class DockerSandbox(Sandbox):
     name = "docker"
-    isolation = "strong (unverified in V0.1): container, no network, read-only root, workspace mount only"
+    isolation = ("strong (not yet verified on a real Docker host): container, no network, read-only root, "
+                 "workspace mount only, non-root user, all capabilities dropped")
 
     @staticmethod
     def available() -> bool:
@@ -189,13 +284,22 @@ class DockerSandbox(Sandbox):
             return False
 
     def run_python(self, workspace: Path, script: str, args: list[str], timeout: int | None = None) -> SandboxResult:
+        import uuid
         timeout = timeout or self.policy.exec_timeout_seconds
-        argv = ["docker", "run", "--rm", "--network", "none", "--read-only", "--tmpfs", "/tmp:size=16m",
-                "--memory", f"{self.policy.max_memory_mb}m", "--cpus", "1", "--pids-limit", "64",
+        name = f"prometheus-job-{uuid.uuid4().hex[:12]}"
+        argv = ["docker", "run", "--rm", "--name", name, "--network", "none", "--read-only",
+                "--tmpfs", "/tmp:size=16m", "--memory", f"{self.policy.max_memory_mb}m",
+                "--memory-swap", f"{self.policy.max_memory_mb}m", "--cpus", "1",
+                "--pids-limit", str(self.policy.max_processes),
+                "--ulimit", f"fsize={self.policy.max_file_mb * 1024 * 1024}",
                 "--user", "65534:65534", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
                 "-v", f"{workspace.resolve()}:/work", "-w", "/work", self.policy.docker_image,
                 "python", "-I", "-B", script, *args]
-        return self._spawn(argv, workspace, timeout + 15, env=dict(os.environ), preexec=False)
+        try:
+            return self._spawn(argv, workspace, timeout + 15, env=dict(os.environ), preexec=False)
+        finally:
+            # Killing the docker CLI does not stop the container: remove it explicitly (no-op if already gone).
+            subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=30)
 
 
 class SubprocessSandbox(Sandbox):

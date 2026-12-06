@@ -29,6 +29,7 @@ from ..config import Settings
 from ..db import loads
 from ..evaluation import system_metrics
 from ..evolution import EvolutionEngine, EvolutionError
+from ..governance.storage import StorageExceeded, workspaces_mb
 from ..governance import Governor, GovernanceError
 from ..models import make_provider
 from ..objectives import Orchestrator
@@ -63,6 +64,20 @@ class StopBody(BaseModel):
 class ModelBody(BaseModel):
     provider: str
     model: str | None = None
+
+
+class RoutingBody(BaseModel):
+    routing: dict[str, Any]
+
+
+class PatchBody(BaseModel):
+    title: str
+    rationale: str
+    diff: str
+
+
+class EvaluateBody(BaseModel):
+    test_paths: list[str] | None = None
 
 
 class PreferenceBody(BaseModel):
@@ -117,7 +132,10 @@ def create_app(settings: Settings | None = None, start_worker: bool = True, prov
         return {"version": __version__, "emergency_stop": rt.governor.stop_reason(), "worker_alive": worker.alive,
                 "sandbox": rt.sandbox_info(), "model": rt.provider.describe(),
                 "integrity": {"ok_at_startup": ok, "problems": problems}, "recovered_at_startup": recovered,
-                "pending_approvals": len(rt.approvals.list("pending"))}
+                "pending_approvals": len(rt.approvals.list("pending")),
+                "storage": {"workspaces_mb": round(workspaces_mb(rt.settings), 1),
+                            "cap_mb": rt.policy.storage.max_total_workspaces_mb,
+                            "startup_housekeeping": rt.storage_report}}
 
     # ----------------------------------------------------------- objectives
     @app.get("/api/objectives")
@@ -131,6 +149,8 @@ def create_app(settings: Settings | None = None, start_worker: bool = True, prov
             return {"id": orch.submit(spec, actor)}
         except GovernanceError as exc:
             raise HTTPException(400, str(exc))
+        except StorageExceeded as exc:
+            raise HTTPException(507, str(exc))
 
     @app.get("/api/objectives/{oid}")
     def get_objective(oid: str):
@@ -279,6 +299,42 @@ def create_app(settings: Settings | None = None, start_worker: bool = True, prov
             raise HTTPException(409, str(exc))
         raise HTTPException(404, "unknown decision")
 
+    @app.get("/api/evolution/hypotheses")
+    def evo_hypotheses():
+        from ..evolution.observe import hypotheses, recurring_failures
+        return {"recurring_failures": recurring_failures(rt), "hypotheses": hypotheses(rt)}
+
+    @app.post("/api/evolution/patches")
+    def submit_patch(body: PatchBody, actor: str = Depends(operator)):
+        try:
+            return evo.submit_patch(body.title, body.rationale, body.diff, proposed_by="operator")
+        except EvolutionError as exc:
+            raise HTTPException(400, str(exc))
+
+    @app.post("/api/evolution/patches/{exp_id}/evaluate")
+    def evaluate_patch(exp_id: str, body: EvaluateBody | None = None, actor: str = Depends(operator)):
+        if not evo_lock.acquire(blocking=False):
+            raise HTTPException(409, "an experiment is already running")
+
+        def job():
+            try:
+                evo.evaluate_patch(exp_id, body.test_paths if body else None, actor="operator")
+            finally:
+                evo_lock.release()
+        threading.Thread(target=job, daemon=True).start()
+        return {"started": True}
+
+    # ------------------------------------------------------- capabilities
+    @app.get("/api/capabilities")
+    def capabilities():
+        from ..capabilities import build_registry
+        return build_registry(rt)
+
+    @app.get("/api/experiences")
+    def experiences(limit: int = 50):
+        from ..learning import list_records
+        return list_records(rt, limit)
+
     # -------------------------------------------------------------- metrics
     @app.get("/api/metrics")
     def metrics():
@@ -301,6 +357,24 @@ def create_app(settings: Settings | None = None, start_worker: bool = True, prov
         except ValueError as exc:
             raise HTTPException(400, str(exc))
         return rt.provider.describe()
+
+    @app.get("/api/settings/model-routing")
+    def get_routing():
+        return {"routing": rt.routing(), "resolved": rt.provider.describe()}
+
+    @app.post("/api/settings/model-routing")
+    def set_routing(body: RoutingBody, actor: str = Depends(operator)):
+        try:
+            rt.set_routing(body.routing, actor=actor)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
+        return {"routing": rt.routing(), "resolved": rt.provider.describe()}
+
+    @app.get("/api/hardware")
+    def hardware():
+        from ..models.hardware import assess, recommend
+        info = assess()
+        return {"hardware": info, "recommendation": recommend(info)}
 
     @app.post("/api/emergency-stop")
     def emergency_stop(body: StopBody | None = None):

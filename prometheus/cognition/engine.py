@@ -23,7 +23,8 @@ from ..schemas import FailureReflection, ImprovementProposal, Lessons, Objective
 
 T = TypeVar("T", bound=BaseModel)
 
-UNTRUSTED_KEYS = {"error", "output", "stderr", "stdout", "file_content", "relevant_memories"}
+UNTRUSTED_KEYS = {"error", "output", "stderr", "stdout", "file_content", "relevant_memories", "observations",
+                  "relevant_experience", "validated_knowledge", "unverified_hypotheses", "errors", "failures"}
 
 
 class CognitionError(Exception):
@@ -57,8 +58,8 @@ class CognitiveEngine:
             try:
                 resp = self.provider.generate(req)
             except ModelError as exc:
-                self._record(objective_id, purpose, None, ok=False, note=str(exc))
-                raise CognitionError(f"model provider error: {exc}") from exc
+                self._record(objective_id, purpose, None, ok=False, note=f"{exc.kind}: {exc}")
+                raise CognitionError(f"model provider error ({exc.kind}): {exc}") from exc
             try:
                 out = schema.model_validate_json(resp.content)
                 self._record(objective_id, purpose, resp.usage, ok=True)
@@ -74,9 +75,11 @@ class CognitiveEngine:
         self.db.execute(
             "INSERT INTO model_calls(id,objective_id,purpose,provider,model,prompt_tokens,completion_tokens,"
             "latency_ms,ok,note,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-            (new_id("mc"), objective_id, purpose, self.provider.name, self.provider.model,
+            (new_id("mc"), objective_id, purpose, usage.provider if usage else self.provider.name,
+             usage.model if usage else self.provider.model,
              usage.prompt_tokens if usage else 0, usage.completion_tokens if usage else 0,
-             usage.latency_ms if usage else 0, 1 if ok else 0, note, now()))
+             usage.latency_ms if usage else 0, 1 if ok else 0,
+             "; ".join(filter(None, [note, *(usage.warnings if usage else [])])) or None, now()))
 
     # ------------------------------------------------------------ operations
     def understand(self, context: dict, objective_id: str) -> tuple[ObjectiveAnalysis, int]:

@@ -46,3 +46,15 @@ are `superseded` by newer approvals. Only approved skills are offered to the pla
 * Memory is model-independent (switching provider does not change memory).
 * Nothing a model generates is ever stored as `verified`.
 * Memory is append-mostly; corrections are made by validation status, not deletion, so history is preserved.
+
+
+## V0.2 additions
+* **Working memory is temporary:** deleted (with its FTS rows) when an objective concludes. Anything worth keeping
+  is in the experience record.
+* **Durable operator facts:** extracted by the model with a verbatim quote, stored as validated `preference`
+  memories only if the quote is found in the operator's text (`memory.fact_stored` or `memory.fact_rejected`).
+* **Experience records** (`experiences` table) hold the full verified history. Retrieval uses only the compact
+  episodic summary.
+* **Prompt sections by trust:** `operator_preferences` (operator), `relevant_experience` (verified),
+  `validated_knowledge` (operator-validated), `unverified_hypotheses` (model-generated candidates, explicitly
+  labelled). See LEARNING_PROTOCOL.md.

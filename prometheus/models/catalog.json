@@ -1,0 +1,31 @@
+{
+  "note": "Candidate local models for PROMETHEUS roles. Sizes are approximate Ollama default (Q4_K_M) downloads. Strength notes summarise public model cards and community reports; NONE of these has been benchmarked by PROMETHEUS yet. Use `python -m prometheus curriculum` to measure them on your hardware before relying on a choice.",
+  "models": [
+    {"name": "qwen2.5:3b", "params_b": 3, "size_gb": 1.9, "context_k": 32, "tier": "small",
+     "suited_roles": ["understand", "lessons", "critique"], "strengths": "fast; good JSON adherence for its size", "weaknesses": "weak multi-step planning and code"},
+    {"name": "llama3.2:3b", "params_b": 3, "size_gb": 2.0, "context_k": 128, "tier": "small",
+     "suited_roles": ["understand", "lessons"], "strengths": "fast, long context", "weaknesses": "weaker structured output and coding"},
+    {"name": "phi4-mini", "params_b": 3.8, "size_gb": 2.5, "context_k": 128, "tier": "small",
+     "suited_roles": ["understand", "lessons", "critique"], "strengths": "reasoning for its size", "weaknesses": "tool/argument adherence varies"},
+    {"name": "qwen3:4b", "params_b": 4, "size_gb": 2.6, "context_k": 32, "tier": "small",
+     "suited_roles": ["understand", "lessons", "critique", "reflect_failure"], "strengths": "reasoning mode; disable thinking (think=false) for latency", "weaknesses": "thinking mode is slow on CPU"},
+    {"name": "qwen2.5:7b", "params_b": 7, "size_gb": 4.7, "context_k": 32, "tier": "medium",
+     "suited_roles": ["understand", "plan", "reflect_failure", "lessons", "propose_improvement"], "strengths": "reliable structured output, balanced generalist", "weaknesses": "code weaker than coder variant"},
+    {"name": "qwen2.5-coder:7b", "params_b": 7, "size_gb": 4.7, "context_k": 32, "tier": "medium",
+     "suited_roles": ["plan", "reflect_failure"], "strengths": "code generation and repair", "weaknesses": "less nuanced comprehension of loose prose"},
+    {"name": "llama3.1:8b", "params_b": 8, "size_gb": 4.9, "context_k": 128, "tier": "medium",
+     "suited_roles": ["understand", "lessons", "plan"], "strengths": "instruction following, long context", "weaknesses": "JSON schema adherence below Qwen in many reports"},
+    {"name": "qwen3:8b", "params_b": 8, "size_gb": 5.2, "context_k": 32, "tier": "medium",
+     "suited_roles": ["plan", "reflect_failure", "understand", "propose_improvement"], "strengths": "strong reasoning and tool use for size", "weaknesses": "use think=false for JSON phases on CPU"},
+    {"name": "gemma3:12b", "params_b": 12, "size_gb": 8.1, "context_k": 128, "tier": "large",
+     "suited_roles": ["understand", "lessons", "plan"], "strengths": "comprehension and writing quality", "weaknesses": "slower; coding middling"},
+    {"name": "qwen2.5-coder:14b", "params_b": 14, "size_gb": 9.0, "context_k": 32, "tier": "large",
+     "suited_roles": ["plan", "reflect_failure", "propose_improvement"], "strengths": "strong code and planning", "weaknesses": "needs ~12 GB free RAM/VRAM"},
+    {"name": "qwen3:14b", "params_b": 14, "size_gb": 9.3, "context_k": 32, "tier": "large",
+     "suited_roles": ["plan", "reflect_failure", "understand", "propose_improvement"], "strengths": "best general reasoning in this size class", "weaknesses": "slow on CPU"},
+    {"name": "mistral-small:24b", "params_b": 24, "size_gb": 14, "context_k": 32, "tier": "xlarge",
+     "suited_roles": ["plan", "understand", "reflect_failure", "propose_improvement"], "strengths": "strong instruction adherence and function use", "weaknesses": "needs GPU (>=16 GB VRAM) or Apple Silicon >=32 GB"},
+    {"name": "qwen3:30b-a3b", "params_b": 30, "size_gb": 19, "context_k": 32, "tier": "xlarge",
+     "suited_roles": ["plan", "reflect_failure", "understand", "propose_improvement"], "strengths": "MoE: ~3B active params, fast for its quality", "weaknesses": "needs >=24 GB memory"}
+  ]
+}
