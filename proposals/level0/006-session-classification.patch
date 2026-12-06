@@ -1,8 +1,8 @@
 diff --git a/prometheus/evaluation/session.py b/prometheus/evaluation/session.py
-index 7352b99..47b6e4e 100644
+index 7352b99..a438b98 100644
 --- a/prometheus/evaluation/session.py
 +++ b/prometheus/evaluation/session.py
-@@ -67,6 +67,54 @@ def _environment(rt) -> dict:
+@@ -67,6 +67,57 @@ def _environment(rt) -> dict:
      return env
  
  
@@ -51,13 +51,16 @@ index 7352b99..47b6e4e 100644
 +            "code_execution_observed": {"runs": py["n"] or 0, "succeeded": py["ok"] or 0},
 +            "memories_available_at_start": cond.get("memories_available_at_start", UNKNOWN),
 +            "human_interventions": loads(obj.get("counters"), {}).get("human_interventions", UNKNOWN),
-+            "conditions_recorded": bool(rec)}
++            "conditions_recorded": bool(rec),
++            # The audit log is hash-chained: if the chain does not verify, recorded conditions may have been altered.
++            "conditions_integrity": ("verified (audit hash chain intact)" if rt.audit.verify()[0]
++                                     else "NOT VERIFIED: audit hash chain broken") if rec else UNKNOWN}
 +
 +
  def evaluate(rt, oid: str, spec: dict) -> dict:
      obj = rt.db.one("SELECT * FROM objectives WHERE id=?", (oid,))
      ws = rt.settings.workspaces_dir / oid
-@@ -128,10 +176,9 @@ def run_session(settings, spec_path: Path | None = None, server_url: str = "http
+@@ -128,10 +179,9 @@ def run_session(settings, spec_path: Path | None = None, server_url: str = "http
          orch.run(oid, max_ticks=2000)
          mode = "local"
      try:
@@ -72,10 +75,10 @@ index 7352b99..47b6e4e 100644
          out_dir = settings.home / "sessions" / f"{spec['id']}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
 diff --git a/tests/protected/test_session_classification.py b/tests/protected/test_session_classification.py
 new file mode 100644
-index 0000000..4ef35c2
+index 0000000..f9f93bd
 --- /dev/null
 +++ b/tests/protected/test_session_classification.py
-@@ -0,0 +1,54 @@
+@@ -0,0 +1,76 @@
 +"""Directive 006 §3: runs are classified from recorded execution, never from current settings."""
 +
 +import json
@@ -106,14 +109,36 @@ index 0000000..4ef35c2
 +    assert classify(rt, oid) == before
 +
 +
-+def test_supervised_isolation_is_declared_not_verified(rt, orch):
-+    oid = _run(rt, orch)
-+    rt.db.execute("UPDATE model_calls SET provider='supervised', model='responder-x' WHERE objective_id=?", (oid,))
-+    rt.db.execute("UPDATE audit_log SET data=? WHERE objective_id=? AND event='objective.conditions'",
-+                  (json.dumps({"responder_isolation": {"declared": "stateless", "verification": "procedural"}}), oid))
++def test_supervised_isolation_is_declared_not_verified(rt, orch, monkeypatch):
++    # Record a supervised run's conditions through the normal path (no tampering).
++    rt.db.set_state("model_routing", json.dumps({"default": {"provider": "supervised", "isolation": "stateless"}}))
++    oid = orch.submit(ObjectiveCreate(description="Write notes.md."))
++    rt.db.execute("INSERT INTO model_calls(id, objective_id, purpose, provider, model, prompt_tokens, "
++                  "completion_tokens, latency_ms, ok, created_at) VALUES('mc_x', ?, 'plan', 'supervised', "
++                  "'responder-x', 0, 0, 0, 1, '2026-01-01')", (oid,))
 +    c = classify(rt, oid)
 +    assert "declared stateless, not independently verified" in c["result_type"]
-+    assert c["responder_isolation"] == {"declared": "stateless", "verification": "procedural"}
++    assert c["responder_isolation"]["declared"] == "stateless"
++    assert "not technically enforced" in c["responder_isolation"]["verification"]
++    assert c["conditions_integrity"].startswith("verified")
++
++
++def test_mixed_providers_are_reported_as_mixed(rt, orch):
++    oid = _run(rt, orch)
++    rt.db.execute("INSERT INTO model_calls(id, objective_id, purpose, provider, model, prompt_tokens, "
++                  "completion_tokens, latency_ms, ok, created_at) VALUES('mc_y', ?, 'plan', 'ollama', 'm', 0, 0, "
++                  "0, 1, '2026-01-01')", (oid,))
++    c = classify(rt, oid)
++    assert c["result_type"].startswith("mixed: ")
++    assert "deterministic mock" in c["result_type"] and "direct local model inference" in c["result_type"]
++    assert {r["provider"] for r in c["responders"]} == {"mock", "ollama"}
++
++
++def test_altered_conditions_are_detected(rt, orch):
++    oid = _run(rt, orch)
++    rt.db.execute("UPDATE audit_log SET data=? WHERE objective_id=? AND event='objective.conditions'",
++                  (json.dumps({"memories_available_at_start": 99}), oid))
++    assert classify(rt, oid)["conditions_integrity"].startswith("NOT VERIFIED")
 +
 +
 +def test_missing_records_are_unknown_not_reconstructed(rt, orch):

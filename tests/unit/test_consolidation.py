@@ -85,3 +85,20 @@ def test_correction_contests_dependent_interpretations_only(rt):
     assert rt.memory.get(dep)["evidence"]["basis_affected_by"]["superseded"] == old
     assert rt.memory.get(unrelated)["validation_status"] == "unvalidated"
     assert rt.memory.get(after)["validation_status"] == "unvalidated"   # the correcting objective is not flagged
+
+
+def test_correction_contests_only_materially_affected_lessons(rt):
+    old = rt.memory.add("preference", "Rui nuts", "Rui is allergic to nuts; food for Rui must be nut-free.",
+                        source="operator", trust="operator", objective_id="obj_a", validation_status="validated")
+    affected = rt.memory.add("semantic", "x", "Rui's nut allergy means trail mix is unsafe.", source="model:x",
+                             trust="generated", objective_id="obj_a", evidence={"category": "interpretation"})
+    unaffected = rt.memory.add("semantic", "y", "Snack quantities for Rui were sized for two people.",
+                               source="model:x", trust="generated", objective_id="obj_a",
+                               evidence={"category": "interpretation"})
+    new = rt.memory.add("preference", "Rui sesame", "Rui is not allergic to nuts. His actual allergy is sesame.",
+                        source="operator", trust="operator", objective_id="obj_b", validation_status="validated")
+    rt.memory.supersede(old, new, "operator correction")
+    consolidate(rt.memory)
+    assert rt.memory.get(affected)["validation_status"] == "contested"
+    assert "nut" in rt.memory.get(affected)["evidence"]["basis_affected_by"]["changed_terms"]
+    assert rt.memory.get(unaffected)["validation_status"] == "unvalidated"
