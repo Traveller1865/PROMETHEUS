@@ -23,6 +23,7 @@ from ..runtime import Runtime
 from ..schemas import (TERMINAL_STATUSES, Counters, ObjectiveCreate, ObjectiveStatus, Phase, Plan, SuccessCheck,
                        TaskStatus)
 from ..capabilities import self_model
+from ..memory.consolidate import select_context
 from ..learning import build_record
 from ..learning import persist as persist_record
 from .store import ObjectiveStore
@@ -72,6 +73,31 @@ class Orchestrator:
 
     def start(self, oid: str, actor: str = "operator") -> None:
         self._transition(oid, {S.pending}, S.active, actor, "started", started_at=now())
+        self._record_conditions(oid, actor)
+
+    def _record_conditions(self, oid: str, actor: str) -> None:
+        """Record the experimental conditions as they are when the objective starts (Directive 006 §3), so a
+        later classification reads what was true then, never the configuration of the day it is read."""
+        routing = self.rt.routing()
+        specs = [routing.get("default", {}), *routing.get("roles", {}).values()]
+        supervised = [s for s in specs if s.get("provider") == "supervised"]
+        declared = sorted({s.get("isolation", "stateful") for s in supervised})
+        mem = self.rt.db.one("SELECT COUNT(*) n FROM memories WHERE kind != 'working' "
+                             "AND validation_status NOT IN ('rejected', 'superseded')")["n"]
+        try:
+            check = self.rt.sandbox_check()
+        except Exception as e:  # noqa: BLE001
+            check = {"operational": None, "detail": f"check failed: {e}"[:200]}
+        cond = {"routing": routing,
+                "responder_isolation": {
+                    "declared": declared[0] if len(declared) == 1 else (declared or None),
+                    "verification": ("procedural: responders are instructed to read only their request and report "
+                                     "the files they read; not technically enforced or independently verified")
+                    if supervised else None},
+                "code_execution": {"backend": self.rt.sandbox_info()["backend"], **check},
+                "memories_available_at_start": mem}
+        self.rt.audit.record(actor, "objective.conditions", "Experimental conditions at start recorded",
+                             objective_id=oid, data=cond)
 
     def pause(self, oid: str, actor: str = "operator", reason: str = "paused by operator") -> None:
         self._transition(oid, {S.active}, S.paused, actor, "paused", status_reason=reason)
@@ -503,19 +529,21 @@ class Orchestrator:
         inputs = sorted(p.relative_to(ws).as_posix() for p in (ws / "inputs").glob("*")) if (ws / "inputs").is_dir() else []
         n = self.rt.load_workflow().get("max_context_memories", 6)
         # Inherited evidence only: this objective's own records are working context, never "experience".
-        mems = self.rt.memory.search(obj["description"], kinds=["episodic", "semantic", "procedural"], limit=n * 2,
-                                     current_objective=obj["id"], include_current=False)
+        # Inherited evidence only, ranked by explainable relevance, one record per paraphrase cluster
+        # (memory/consolidate.py). Records not selected stay retrievable through memory_search.
+        sel = select_context(self.rt.memory, obj["description"], obj["id"], n)
         prefs = [p for p in self.rt.memory.list("preference", limit=40, current_only=True)
                  if p["objective_id"] != obj["id"]][:20]
+        mems = sel["experience"] + sel["knowledge"] + sel["hypotheses"]
         self._last_context_ids = [m["id"] for m in mems] + [p["id"] for p in prefs]
 
         def brief(m):
-            return {"content": m["content"][:600], **self.rt.memory.provenance(m)}
-        experience = [brief(m) for m in mems if m["kind"] == "episodic"][:n]
-        knowledge = [brief(m) for m in mems if m["kind"] in ("semantic", "procedural")
-                     and m["validation_status"] == "validated"][:n]
-        hypotheses = [brief(m) for m in mems if m["kind"] == "semantic"
-                      and m["validation_status"] in ("unvalidated", "contested")][: max(2, n // 2)]
+            extra = {k: m[k] for k in ("relevance", "shared_terms") if k in m}
+            return {"content": m["content"][:900 if m["kind"] == "episodic" else 600], **self.rt.memory.provenance(m),
+                    **extra}
+        experience = [brief(m) for m in sel["experience"]]
+        knowledge = [brief(m) for m in sel["knowledge"]]
+        hypotheses = [brief(m) for m in sel["hypotheses"]]
         model = self_model(self.rt, obj["authorized_capabilities"])
         model.pop("approved_skills", None)  # relevance-ranked list below
         return {

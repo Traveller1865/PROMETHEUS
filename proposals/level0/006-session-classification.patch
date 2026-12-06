@@ -1,0 +1,132 @@
+diff --git a/prometheus/evaluation/session.py b/prometheus/evaluation/session.py
+index 7352b99..47b6e4e 100644
+--- a/prometheus/evaluation/session.py
++++ b/prometheus/evaluation/session.py
+@@ -67,6 +67,54 @@ def _environment(rt) -> dict:
+     return env
+ 
+ 
++UNKNOWN = "unknown (not recorded)"
++
++
++def classify(rt, oid: str) -> dict:
++    """Experimental conditions of one objective, from RECORDED execution only (Directive 006 §3).
++
++    Sources: the providers and models in model_calls; the 'objective.conditions' audit entry written when the
++    objective started (routing, declared responder isolation, live code-execution check, memories available);
++    tool executions; the objective's counters. The current routing and the current sandbox are never consulted,
++    so changing settings later cannot relabel a past run. Missing records are reported as unknown."""
++    calls = rt.db.all("SELECT provider, model, COUNT(*) AS n FROM model_calls WHERE objective_id=? "
++                      "GROUP BY provider, model ORDER BY provider, model", (oid,))
++    rec = rt.audit.entries(oid, event_prefix="objective.conditions", limit=1)
++    cond = loads(rec[0]["data"], {}) if rec else {}
++    iso = cond.get("responder_isolation") or {}
++    providers = sorted({c["provider"] for c in calls})
++
++    def kind(p: str) -> str:
++        if p == "mock":
++            return "deterministic mock execution (framework test, not a model measurement)"
++        if p == "ollama":
++            return "direct local model inference"
++        if p == "supervised":
++            declared = iso.get("declared") if rec else None
++            return ("supervised model inference; responder isolation declared "
++                    f"{declared if isinstance(declared, str) else (declared or UNKNOWN)}, not independently verified")
++        return f"model inference via provider '{p}'"
++    if not providers:
++        result_type = "no model calls recorded"
++    elif len(providers) == 1:
++        result_type = kind(providers[0])
++    else:
++        result_type = "mixed: " + "; ".join(kind(p) for p in providers)
++    py = rt.db.one("SELECT COUNT(*) AS n, SUM(ok) AS ok FROM tool_executions WHERE objective_id=? "
++                   "AND tool IN ('python_exec', 'invoke_skill') AND status='completed'", (oid,))
++    ce = cond.get("code_execution")
++    obj = rt.db.one("SELECT counters FROM objectives WHERE id=?", (oid,)) or {}
++    return {"result_type": result_type,
++            "responders": [{"provider": c["provider"], "model": c["model"], "calls": c["n"]} for c in calls],
++            "responder_isolation": {"declared": iso.get("declared") if rec else UNKNOWN,
++                                    "verification": iso.get("verification") if rec else UNKNOWN},
++            "code_execution_at_start": ce if ce is not None else UNKNOWN,
++            "code_execution_observed": {"runs": py["n"] or 0, "succeeded": py["ok"] or 0},
++            "memories_available_at_start": cond.get("memories_available_at_start", UNKNOWN),
++            "human_interventions": loads(obj.get("counters"), {}).get("human_interventions", UNKNOWN),
++            "conditions_recorded": bool(rec)}
++
++
+ def evaluate(rt, oid: str, spec: dict) -> dict:
+     obj = rt.db.one("SELECT * FROM objectives WHERE id=?", (oid,))
+     ws = rt.settings.workspaces_dir / oid
+@@ -128,10 +176,9 @@ def run_session(settings, spec_path: Path | None = None, server_url: str = "http
+         orch.run(oid, max_ticks=2000)
+         mode = "local"
+     try:
+-        provider = rt.routing().get("default", {}).get("provider", rt.provider.name)
++        conditions = classify(rt, oid)
+         res = {"session": spec["id"], "session_version": spec["version"], "objective_id": oid, "mode": mode,
+-               "result_type": "real model run" if provider == "ollama"
+-               else f"{provider} (scripted, not a model measurement)",
++               "result_type": conditions["result_type"], "conditions": conditions,
+                "started_at": started, "duration_s": round(time.monotonic() - t0, 1),
+                "environment": _environment(rt), "evaluation": evaluate(rt, oid, spec), "history": history(rt, oid)}
+         out_dir = settings.home / "sessions" / f"{spec['id']}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+diff --git a/tests/protected/test_session_classification.py b/tests/protected/test_session_classification.py
+new file mode 100644
+index 0000000..4ef35c2
+--- /dev/null
++++ b/tests/protected/test_session_classification.py
+@@ -0,0 +1,54 @@
++"""Directive 006 §3: runs are classified from recorded execution, never from current settings."""
++
++import json
++
++from prometheus.evaluation.session import UNKNOWN, classify
++from prometheus.schemas import ObjectiveCreate
++
++
++def _run(rt, orch):
++    oid = orch.submit(ObjectiveCreate(description="Write a weekly meal plan template as a markdown file.",
++                                      start=True))
++    orch.run(oid)
++    return oid
++
++
++def test_mock_run_is_labelled_from_recorded_calls(rt, orch):
++    c = classify(rt, _run(rt, orch))
++    assert c["result_type"].startswith("deterministic mock execution")
++    assert [r["provider"] for r in c["responders"]] == ["mock"] and c["conditions_recorded"]
++    assert c["human_interventions"] == 0
++
++
++def test_changing_settings_later_does_not_relabel_history(rt, orch):
++    oid = _run(rt, orch)
++    before = classify(rt, oid)
++    rt.db.set_state("model_routing", json.dumps({"default": {"provider": "supervised", "isolation": "stateless"}}))
++    rt.sandbox = None
++    assert classify(rt, oid) == before
++
++
++def test_supervised_isolation_is_declared_not_verified(rt, orch):
++    oid = _run(rt, orch)
++    rt.db.execute("UPDATE model_calls SET provider='supervised', model='responder-x' WHERE objective_id=?", (oid,))
++    rt.db.execute("UPDATE audit_log SET data=? WHERE objective_id=? AND event='objective.conditions'",
++                  (json.dumps({"responder_isolation": {"declared": "stateless", "verification": "procedural"}}), oid))
++    c = classify(rt, oid)
++    assert "declared stateless, not independently verified" in c["result_type"]
++    assert c["responder_isolation"] == {"declared": "stateless", "verification": "procedural"}
++
++
++def test_missing_records_are_unknown_not_reconstructed(rt, orch):
++    oid = _run(rt, orch)
++    rt.db.execute("DELETE FROM audit_log WHERE objective_id=? AND event='objective.conditions'", (oid,))
++    c = classify(rt, oid)
++    assert not c["conditions_recorded"]
++    assert c["memories_available_at_start"] == UNKNOWN and c["code_execution_at_start"] == UNKNOWN
++    assert c["responder_isolation"]["declared"] == UNKNOWN
++
++
++def test_memories_available_at_start_is_the_recorded_count(rt, orch):
++    first = _run(rt, orch)
++    second = _run(rt, orch)
++    assert classify(rt, first)["memories_available_at_start"] == 0
++    assert classify(rt, second)["memories_available_at_start"] >= 1

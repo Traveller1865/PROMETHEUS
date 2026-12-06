@@ -17,6 +17,7 @@ Memory policy (see docs/LEARNING_PROTOCOL.md):
 
 from __future__ import annotations
 
+import hashlib
 from collections import Counter
 from typing import Any
 
@@ -24,6 +25,7 @@ from pydantic import BaseModel
 
 from .db import dumps, loads, new_id, now
 from .evaluation.attribution import attribute
+from .memory.consolidate import consolidate, specificity
 
 
 class ExperienceRecord(BaseModel):
@@ -97,6 +99,10 @@ def persist(rt, rec: ExperienceRecord) -> None:
     facts = {"objective": rec.objective, "intent": rec.intent, "outcome": rec.outcome,
              "status_reason": rec.status_reason, "strategy": rec.strategy, "tools_used": rec.tools_used,
              "checks": (rec.results or {}).get("passed"), "errors": [e["error"][:160] for e in rec.errors],
+             # References to the original evidence (Directive 006 §6). Excerpts are short; the full artifact is
+             # opened with memory_search(open_evidence=true), which checks the recorded hash.
+             "artifacts": _artifact_refs(rt, rec.objective_id), "inputs": _input_refs(rt, rec.objective_id),
+             "plan_rationale (generated)": (rec.strategy or {}).get("rationale"),
              "recoveries": [{k: r.get(k) for k in ("tool", "action", "diagnosis", "modified_args", "recovered")}
                             for r in rec.recoveries], "experience_id": rec.id}
     rt.memory.add("episodic", f"[{rec.outcome}] {rec.objective[:90]}", dumps(facts), source="orchestrator",
@@ -118,11 +124,30 @@ def persist(rt, rec: ExperienceRecord) -> None:
                               tags=[rec.intent, kind_tag, "candidate"],
                               evidence={"category": "interpretation", "experience_id": rec.id,
                                         "basis": f"model reflection on the {rec.outcome} objective's experience "
-                                                 "record; the objective's outcome does not validate it"})
+                                                 "record; the objective's outcome does not validate it",
+                                        "scope_hint": specificity(text, rec.objective)})
+    consolidate(rt.memory)  # link paraphrases and possible conflicts; never merges, deletes or upgrades
     # Working memory is temporary: the experience record now holds what matters.
     rt.db.execute("DELETE FROM memories_fts WHERE id IN (SELECT id FROM memories WHERE kind='working' AND objective_id=?)",
                   (rec.objective_id,))
     rt.db.execute("DELETE FROM memories WHERE kind='working' AND objective_id=?", (rec.objective_id,))
+
+
+def _artifact_refs(rt, oid: str) -> list[dict]:
+    out = []
+    for a in rt.db.all("SELECT path, sha256, size FROM artifacts WHERE objective_id=? ORDER BY created_at", (oid,)):
+        f = rt.settings.workspaces_dir / oid / a["path"]
+        excerpt = f.read_text(errors="replace")[:400] if f.is_file() and a["size"] < 2_000_000 else None
+        out.append({"path": a["path"], "sha256": a["sha256"], "size": a["size"], "excerpt": excerpt})
+    return out
+
+
+def _input_refs(rt, oid: str) -> list[dict]:
+    d = rt.settings.workspaces_dir / oid / "inputs"
+    if not d.is_dir():
+        return []
+    return [{"path": f"inputs/{p.name}", "sha256": hashlib.sha256(p.read_bytes()).hexdigest(), "size": p.stat().st_size}
+            for p in sorted(d.iterdir()) if p.is_file()]
 
 
 def _role_model(rt, role: str, objective_id: str | None = None) -> str:

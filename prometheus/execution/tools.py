@@ -14,6 +14,7 @@ import ast
 import hashlib
 import math
 import operator
+import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -279,13 +280,55 @@ class MemorySearch(Tool):
         query: str
         kinds: list[str] | None = None
         limit: int = Field(default=5, le=20)
+        open_evidence: bool = Field(default=False, description=(
+            "For episodic hits, also return the original artifacts (deliverables) and inputs of that earlier "
+            "objective, each with an integrity status against the hash recorded when it was produced."))
 
     def run(self, args, ctx):
         hits = ctx.memory.search(args.query, kinds=args.kinds, limit=args.limit,
                                  current_objective=ctx.objective_id)
         # scope says whether a hit is this objective's own working context or something acquired earlier.
-        return ToolResult(ok=True, output=[{"title": h["title"], "content": h["content"],
-                                            **ctx.memory.provenance(h)} for h in hits])
+        out = []
+        for h in hits:
+            item = {"title": h["title"], "content": h["content"], **ctx.memory.provenance(h)}
+            if args.open_evidence and h["kind"] == "episodic" and h.get("objective_id") \
+                    and h["objective_id"] != ctx.objective_id:
+                item["original_evidence"] = original_evidence(ctx, h["objective_id"])
+            out.append(item)
+        return ToolResult(ok=True, output=out)
+
+
+EVIDENCE_MAX_CHARS = 6000
+
+
+def original_evidence(ctx, oid: str) -> list[dict]:
+    """Original artifacts and inputs of an EARLIER objective (Directive 006 §6).
+
+    Access control: only files recorded in the artifacts table for that objective, or its operator-provided
+    inputs/, resolved inside that objective's workspace (no traversal), from objectives that exist in this
+    PROMETHEUS home. Nothing outside the workspaces directory is reachable, so held-out evaluation material,
+    credentials and the database are not. Each file is checked against the hash recorded when it was produced."""
+    rows = ctx.memory.db.all("SELECT path, sha256 FROM artifacts WHERE objective_id=? ORDER BY created_at", (oid,))
+    if not ctx.memory.db.one("SELECT id FROM objectives WHERE id=?", (oid,)) or not re.fullmatch(r"obj_[0-9a-f]+", oid):
+        return []
+    ws = (ctx.workspace.parent / oid).resolve()  # workspaces are siblings: <home>/workspaces/<objective id>
+    items = [(r["path"], r["sha256"], "artifact") for r in rows]
+    if (ws / "inputs").is_dir():
+        items += [(f"inputs/{p.name}", None, "input") for p in sorted((ws / "inputs").iterdir()) if p.is_file()]
+    out = []
+    for rel, sha, role in items:
+        f = (ws / rel).resolve()
+        if ws not in f.parents or not f.is_file():
+            out.append({"path": rel, "role": role, "integrity": "missing"})
+            continue
+        data = f.read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
+        integrity = ("verified (matches recorded hash)" if sha and digest == sha else
+                     "MODIFIED since it was recorded" if sha else "no hash recorded (operator input)")
+        text = data.decode("utf-8", errors="replace")
+        out.append({"path": rel, "role": role, "sha256": digest, "integrity": integrity,
+                    "content": text[:EVIDENCE_MAX_CHARS], "truncated": len(text) > EVIDENCE_MAX_CHARS})
+    return out
 
 
 # ------------------------------------------------------- source inspection (read-only)

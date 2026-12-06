@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .config import Settings
-from .db import Database
+from .db import Database, now
 from .execution import Approvals, Sandbox, ToolExecutor, builtin_tools, select_sandbox
 from .execution.tools import Tool
 from .governance import AuditLog, Governor, Policy, load_policy
@@ -64,6 +64,35 @@ class Runtime:
         if self.sandbox is None:
             return {"backend": None, "isolation": "NONE AVAILABLE - code execution refused"}
         return {"backend": self.sandbox.name, "isolation": self.sandbox.isolation}
+
+    def sandbox_check(self, max_age: float = 600.0) -> dict:
+        """Bounded operational check: does sandboxed code actually run right now? (Directive 006 §2)
+
+        A selected sandbox backend only shows that its dependencies look present (e.g. the docker CLI answers).
+        This runs a trivial script through the real execution path, in a workspace under the PROMETHEUS home,
+        and caches the result for `max_age` seconds."""
+        import tempfile
+        import time as _t
+        cached = getattr(self, "_sandbox_check", None)
+        if cached and _t.monotonic() - cached[0] < max_age:
+            return cached[1]
+        if self.sandbox is None:
+            res = {"operational": False, "detail": "no sandbox backend selected", "checked_at": now()}
+        else:
+            try:
+                base = self.settings.home / "probe"
+                base.mkdir(parents=True, exist_ok=True)
+                with tempfile.TemporaryDirectory(dir=base) as td:
+                    (Path(td) / "probe.py").write_text("print('prometheus-sandbox-ok')")
+                    r = self.sandbox.run_python(Path(td), "probe.py", [], timeout=20)
+                ok = r.exit_code == 0 and "prometheus-sandbox-ok" in r.stdout
+                res = {"operational": ok, "checked_at": now(), "backend": self.sandbox.name,
+                       "detail": "trivial script ran" if ok else (r.stderr.strip()[-300:] or f"exit {r.exit_code}")}
+            except Exception as e:  # noqa: BLE001 - any failure means not operational
+                res = {"operational": False, "checked_at": now(), "backend": self.sandbox.name,
+                       "detail": f"{type(e).__name__}: {e}"[:300]}
+        self._sandbox_check = (_t.monotonic(), res)
+        return res
 
 
 def build_runtime(settings: Settings | None = None, provider: ModelProvider | None = None,

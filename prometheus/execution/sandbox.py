@@ -271,7 +271,7 @@ class NamespaceSandbox(Sandbox):
 
 class DockerSandbox(Sandbox):
     name = "docker"
-    isolation = ("strong (not yet verified on a real Docker host): container, no network, read-only root, "
+    isolation = ("strong (probe-verified on the operator's Colima host 2026-12-06): container, no network, read-only root, "
                  "workspace mount only, non-root user, all capabilities dropped")
 
     @staticmethod
@@ -295,7 +295,11 @@ class DockerSandbox(Sandbox):
                 "--ulimit", f"fsize={self.policy.max_file_mb * 1024 * 1024}",
                 "--user", "65534:65534", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
                 "-v", f"{workspace.resolve()}:/work", "-w", "/work", self.policy.docker_image,
-                "python", "-I", "-B", script, *args]
+                # Fail clearly when the workspace is not visible in the container: Docker hosts that run in a VM
+                # (Colima, Docker Desktop) share only some host paths and mount any other path as an empty dir.
+                "sh", "-c", 'test -e "$1" || { echo "[sandbox] workspace not visible inside the container: the host '
+                'path is probably not shared with the Docker VM" >&2; exit 125; }; exec python -I -B "$@"',
+                "sh", script, *args]
         try:
             return self._spawn(argv, workspace, timeout + 15, env=dict(os.environ), preexec=False)
         finally:

@@ -10,6 +10,10 @@ python -m pytest -p no:cacheprovider tests/protected
 python -m prometheus integrity --seal      # human action: records the new hashes
 ```
 
-| Patch | Directive | What it changes |
-|---|---|---|
-| `005-session-classification.patch` | 005 §7 | `evaluation/session.py` classifies runs as deterministic mock / stateful supervised / stateless supervised / direct local / direct external (or mixed). It also records the responders that answered, human interventions, memories available at start and whether code execution was available. Adds `tests/protected/test_session_classification.py`. Past results are not relabelled. |
+| Patch | Directive | Status | What it changes |
+|---|---|---|---|
+| `006-session-classification.patch` | 006 §3 | **for review** | `evaluation/session.py` gets `classify()`, which reads only recorded execution. It uses the providers and models in `model_calls`, and the `objective.conditions` audit entry that the orchestrator now writes when an objective starts: routing, declared responder isolation, the live code-execution check and memories available. It also uses tool executions and counters. It never reads the current routing or sandbox, so later setting changes cannot relabel a run. Supervised runs read "responder isolation declared X, not independently verified". Anything not recorded, including every objective that started before this change, is reported as `unknown (not recorded)`. Adds `tests/protected/test_session_classification.py` (5 tests). Past results files are not rewritten. |
+| `superseded-005-session-classification.patch` | 005 §7 | superseded, do not apply | It classified from the *current* routing, so changing settings after a run would relabel it. |
+
+Expected after applying 006: every protected test passes except `test_protected_files_match_seal`, which fails until
+`integrity --seal` records the new hashes.

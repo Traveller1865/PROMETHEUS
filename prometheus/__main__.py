@@ -51,6 +51,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("hardware")
     cp = sub.add_parser("capabilities")
     cp.add_argument("--markdown", action="store_true")
+    mc = sub.add_parser("memory")
+    mc.add_argument("action", choices=["consolidate"])
     fs = sub.add_parser("first-session")
     fs.add_argument("--server", default="http://127.0.0.1:8765", help="Mission Control URL, if running")
     fs.add_argument("--spec", default=None)
@@ -132,6 +134,11 @@ def main(argv: list[str] | None = None) -> int:
         from .models.hardware import assess, recommend
         info = assess()
         print(json.dumps({"hardware": info, "recommendation": recommend(info)}, indent=2))
+        return 0
+    if a.cmd == "memory":
+        from .memory.consolidate import consolidate
+        from .runtime import build_runtime
+        print(json.dumps(consolidate(build_runtime(Settings()).memory), indent=1))
         return 0
     if a.cmd == "capabilities":
         from .capabilities import build_registry, to_markdown

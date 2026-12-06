@@ -91,6 +91,10 @@ class MemoryStore:
             rel.append(value)
         self.db.execute("UPDATE memories SET evidence=?, updated_at=? WHERE id=?", (dumps(ev), now(), mid))
 
+    def set_evidence(self, mid: str, evidence: dict) -> None:
+        """Replace a memory's evidence JSON (used by consolidation to record links; content is never changed)."""
+        self.db.execute("UPDATE memories SET evidence=?, updated_at=? WHERE id=?", (dumps(evidence), now(), mid))
+
     def supersede(self, old_id: str, new_id_: str, reason: str) -> None:
         """The old memory stays (history) but is no longer current; both sides keep the link."""
         self.db.execute("UPDATE memories SET validation_status='superseded', superseded_by=?, updated_at=? WHERE id=?",
@@ -171,7 +175,8 @@ class MemoryStore:
                "validation_status": m["validation_status"], "source": m["source"],
                "category": ev.get("category"), "from_objective": m.get("objective_id"),
                "recorded_at": m["created_at"]}
-        for key in ("basis", "experience_id", "supersedes", "contested_with", "restated_in"):
+        for key in ("basis", "experience_id", "supersedes", "contested_with", "restated_in", "scope_hint",
+                    "cluster", "cluster_size", "possible_conflicts"):
             if ev.get(key):
                 out[key] = ev[key]
         if m.get("superseded_by"):
