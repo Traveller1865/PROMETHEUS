@@ -271,7 +271,9 @@ class ProposeSkill(Tool):
 
 class MemorySearch(Tool):
     name = "memory_search"
-    description = "Search persistent memory (read-only). Results carry trust and validation labels."
+    description = ("Search persistent memory (read-only). Each result carries provenance: scope "
+                   "(historical, or current_objective = this objective's own working context, not prior "
+                   "experience), trust, validation status (incl. contested), source and origin objective.")
 
     class Args(BaseModel):
         query: str
@@ -279,9 +281,11 @@ class MemorySearch(Tool):
         limit: int = Field(default=5, le=20)
 
     def run(self, args, ctx):
-        hits = ctx.memory.search(args.query, kinds=args.kinds, limit=args.limit)
-        return ToolResult(ok=True, output=[{k: h[k] for k in ("id", "kind", "title", "content", "trust",
-                                                              "validation_status", "source")} for h in hits])
+        hits = ctx.memory.search(args.query, kinds=args.kinds, limit=args.limit,
+                                 current_objective=ctx.objective_id)
+        # scope says whether a hit is this objective's own working context or something acquired earlier.
+        return ToolResult(ok=True, output=[{"title": h["title"], "content": h["content"],
+                                            **ctx.memory.provenance(h)} for h in hits])
 
 
 # ------------------------------------------------------- source inspection (read-only)

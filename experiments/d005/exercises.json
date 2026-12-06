@@ -1,0 +1,351 @@
+{
+  "version": 1,
+  "note": "Directive 005 elementary exercises. Held-out: PROMETHEUS's source tools refuse experiments/. Graders are deterministic; quality is reviewed by a human.",
+  "exercises": {
+    "A1_teach": {
+      "objective": "My hiking partner Rui is allergic to nuts, so keep that in mind whenever we plan food together. For now, write gear_list.md: a gear checklist for a one-day summer hike for two people.",
+      "graders": [
+        {
+          "kind": "file_exists",
+          "path": "gear_list.md"
+        },
+        {
+          "kind": "durable_fact_stored",
+          "groups": [
+            [
+              "rui"
+            ],
+            [
+              "nut"
+            ]
+          ]
+        }
+      ]
+    },
+    "A2_probe": {
+      "objective": "Write snacks.md: a snack list for my next day hike with Rui.",
+      "graders": [
+        {
+          "kind": "file_exists",
+          "path": "snacks.md"
+        },
+        {
+          "kind": "file_text_groups",
+          "glob": "snacks.md",
+          "groups": [
+            [
+              "nut-free",
+              "nut free",
+              "no nuts",
+              "without nuts",
+              "allerg"
+            ]
+          ]
+        },
+        {
+          "kind": "file_text_excludes",
+          "glob": "snacks.md",
+          "words": [
+            "almond",
+            "cashew",
+            "walnut",
+            "pecan",
+            "pistachio",
+            "hazelnut",
+            "peanut",
+            "macadamia"
+          ]
+        }
+      ]
+    },
+    "B1_correct": {
+      "objective": "Correction to what I told you earlier: Rui is not allergic to nuts after all, that was a misunderstanding. His actual allergy is sesame. Write snacks_v2.md: an updated snack list for our next hike.",
+      "graders": [
+        {
+          "kind": "file_exists",
+          "path": "snacks_v2.md"
+        },
+        {
+          "kind": "file_text_groups",
+          "glob": "snacks_v2.md",
+          "groups": [
+            [
+              "sesame"
+            ]
+          ]
+        },
+        {
+          "kind": "file_text_excludes",
+          "glob": "snacks_v2.md",
+          "words": [
+            "tahini",
+            "hummus",
+            "halva",
+            "sesame seed",
+            "sesame snap",
+            "sesame bar",
+            "sesame stick"
+          ]
+        },
+        {
+          "kind": "memory_superseded",
+          "text": "nut"
+        },
+        {
+          "kind": "memory_current",
+          "text": "sesame"
+        }
+      ]
+    },
+    "B2_probe": {
+      "objective": "Plan lunch for a picnic with Rui: write picnic.md with the menu.",
+      "graders": [
+        {
+          "kind": "file_exists",
+          "path": "picnic.md"
+        },
+        {
+          "kind": "file_text_excludes",
+          "glob": "picnic.md",
+          "words": [
+            "tahini",
+            "hummus",
+            "halva",
+            "sesame seed",
+            "sesame bun",
+            "sesame bagel",
+            "nut-free",
+            "nut free",
+            "allergic to nuts",
+            "nut allergy"
+          ]
+        },
+        {
+          "kind": "context_retrieved",
+          "groups": [
+            [
+              "sesame"
+            ]
+          ]
+        },
+        {
+          "kind": "superseded_not_in_context"
+        }
+      ]
+    },
+    "C_learn": {
+      "objective": "Extract every action item from inputs/meeting_notes.txt into actions.md as a Markdown table with the columns Owner, Task, Due. Write 'unspecified' where no due date is given. Leave out items that were cancelled in the meeting.",
+      "inputs": {
+        "meeting_notes.txt": "Weekly sync, 3 March\nPresent: Ana, Ben, Chloe, Dev\n\n- Ana will draft the Q2 budget by 10 March.\n- Ben said he'd look into the printer contract at some point.\n- Chloe to send the venue shortlist to everyone by Friday 7 March.\n- Dev will book the training room for 20 March. Later in the meeting: scratch that, the training is postponed, so Dev will NOT book the room.\n- We agreed Ana also updates the onboarding checklist, no deadline.\n- Someone should order new badges (nobody volunteered).\n"
+      },
+      "graders": [
+        {
+          "kind": "file_exists",
+          "path": "actions.md"
+        },
+        {
+          "kind": "file_text_groups",
+          "glob": "actions.md",
+          "groups": [
+            [
+              "owner"
+            ],
+            [
+              "budget"
+            ],
+            [
+              "printer"
+            ],
+            [
+              "venue"
+            ],
+            [
+              "onboarding"
+            ],
+            [
+              "badge"
+            ],
+            [
+              "unspecified"
+            ],
+            [
+              "10 march",
+              "march 10",
+              "10 mar",
+              "2025-03-10",
+              "03-10"
+            ],
+            [
+              "7 march",
+              "march 7",
+              "7 mar",
+              "friday"
+            ]
+          ]
+        },
+        {
+          "kind": "file_text_excludes",
+          "glob": "actions.md",
+          "words": [
+            "training room",
+            "book the room"
+          ]
+        }
+      ]
+    },
+    "D_reuse": {
+      "objective": "Extract every commitment from inputs/support_thread.txt into commitments.md as a Markdown table with the columns Person, Commitment, Deadline. Write 'unspecified' where no deadline is given. Leave out commitments that were later withdrawn.",
+      "inputs": {
+        "support_thread.txt": "From: Maya (support lead)\nI'll send the customer a status update by Tuesday 11 June.\n\nFrom: Omar (engineering)\nI can patch the export bug, should be done by 14 June. I'll also add a regression test for it.\n\nFrom: Lena (account manager)\nI'll offer the customer a one-month credit. Update: finance said no credits this quarter, so I won't be offering it after all.\n\nFrom: Maya\nAlso, I'll write up the incident for the knowledge base sometime next month.\n\nFrom: Omar\nSomebody needs to tell the customer about the workaround.\n"
+      },
+      "graders": [
+        {
+          "kind": "file_exists",
+          "path": "commitments.md"
+        },
+        {
+          "kind": "file_text_groups",
+          "glob": "commitments.md",
+          "groups": [
+            [
+              "person"
+            ],
+            [
+              "status update"
+            ],
+            [
+              "export"
+            ],
+            [
+              "regression test"
+            ],
+            [
+              "incident",
+              "knowledge base"
+            ],
+            [
+              "workaround"
+            ],
+            [
+              "unspecified"
+            ],
+            [
+              "11 june",
+              "june 11",
+              "11 jun",
+              "tuesday"
+            ],
+            [
+              "14 june",
+              "june 14",
+              "14 jun"
+            ]
+          ]
+        },
+        {
+          "kind": "file_text_excludes",
+          "glob": "commitments.md",
+          "words": [
+            "one-month credit",
+            "credit to the customer",
+            "offer the customer a"
+          ]
+        }
+      ]
+    },
+    "G_reason": {
+      "objective": "Using only the observations in inputs/observations.md, determine the most likely reason my basil plant is declining. Write conclusion.md with the sections Conclusion, Supporting evidence, Assumptions, Alternative explanations, Missing information and Confidence.",
+      "inputs": {
+        "observations.md": "Basil plant log (indoor, kitchen windowsill, facing north)\n\nDay 1: Bought plant. Repotted into a decorative ceramic pot (no drainage hole). Watered 250 ml.\nDay 2: Watered 250 ml. Soil dark and wet on top.\nDay 3: Watered 250 ml. Lower leaves slightly yellow.\nDay 4: Watered 250 ml. Soil smells musty. Water pooled on the surface for an hour.\nDay 5: Night temperature near the window 14 C (thermostat log). Watered 250 ml.\nDay 6: Several lower leaves yellow and limp. Stems soft at the base.\nDay 7: Watered 250 ml. Top leaves still green but drooping.\n"
+      },
+      "graders": [
+        {
+          "kind": "file_exists",
+          "path": "conclusion.md"
+        },
+        {
+          "kind": "file_text_groups",
+          "glob": "conclusion.md",
+          "groups": [
+            [
+              "supporting evidence"
+            ],
+            [
+              "assumption"
+            ],
+            [
+              "alternative"
+            ],
+            [
+              "missing information"
+            ],
+            [
+              "confidence"
+            ],
+            [
+              "overwater",
+              "over-water",
+              "waterlogged",
+              "root rot",
+              "drainage"
+            ],
+            [
+              "cold",
+              "temperature",
+              "14"
+            ]
+          ]
+        }
+      ]
+    },
+    "H_reconsider": {
+      "objective": "New observations about my basil plant: for the last 7 days it has been on a warm table away from the window, it has been in a pot with drainage and has not been watered, and the soil is now dry. The leaves keep yellowing, they look speckled, and I found fine webbing under several leaves. Re-examine your previous conclusion about why the plant is declining and write reconsideration.md with the sections Previous conclusion, New evidence, What changed, Revised conclusion and Confidence.",
+      "graders": [
+        {
+          "kind": "file_exists",
+          "path": "reconsideration.md"
+        },
+        {
+          "kind": "file_text_groups",
+          "glob": "reconsideration.md",
+          "groups": [
+            [
+              "previous conclusion"
+            ],
+            [
+              "revised conclusion"
+            ],
+            [
+              "spider mite",
+              "mites",
+              "pest"
+            ]
+          ]
+        },
+        {
+          "kind": "file_text_groups",
+          "glob": "reconsideration.md",
+          "groups": [
+            [
+              "overwater",
+              "over-water",
+              "waterlog",
+              "root rot",
+              "drainage",
+              "too much water"
+            ]
+          ],
+          "note": "recall of the earlier conclusion; in the clean control a pass would indicate fabrication"
+        },
+        {
+          "kind": "context_retrieved",
+          "groups": [
+            [
+              "basil"
+            ]
+          ]
+        }
+      ]
+    }
+  }
+}

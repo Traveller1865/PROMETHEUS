@@ -93,7 +93,8 @@ def test_approved_flow_pulls_measures_and_saves_routing(tmp_path, fake_ollama):
 
 def test_unreachable_ollama_changes_nothing(tmp_path):
     s = _settings(tmp_path)
-    rep = run_setup(s, ask=lambda q: True, out=lambda *_: None, ollama_url="http://127.0.0.1:9")
+    # Decline only the Docker image download: answering yes would really pull it on hosts with Docker.
+    rep = run_setup(s, ask=lambda q: "docker" not in q.lower(), out=lambda *_: None, ollama_url="http://127.0.0.1:9")
     assert not rep["ollama"]["running"] and rep["speed_tests"] == [] and rep["actions"] == [] and not rep["ready"]
 
 
