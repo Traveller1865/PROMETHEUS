@@ -1,0 +1,915 @@
+{
+  "id": "developmental_v1",
+  "status": "PROPOSAL - not approved, not wired into any runner",
+  "domains": {
+    "R": "Foundational reasoning",
+    "X": "Independent execution",
+    "M": "Memory and retention",
+    "K": "Skill acquisition",
+    "T": "Knowledge transfer",
+    "A": "Adaptation and failure recovery",
+    "F": "Reflective improvement"
+  },
+  "items": [
+    {
+      "id": "R01",
+      "domain": "Foundational reasoning",
+      "stage": 1,
+      "split": "practice",
+      "objective_summary": "Sort a supplied list of 10 names alphabetically into names.txt",
+      "verification": "exact file match",
+      "grader": "existing: file_lines"
+    },
+    {
+      "id": "R02",
+      "domain": "Foundational reasoning",
+      "stage": 1,
+      "split": "practice",
+      "objective_summary": "Count lines, words and characters of a supplied text file into counts.json",
+      "verification": "exact values",
+      "grader": "existing: json_values"
+    },
+    {
+      "id": "R03",
+      "domain": "Foundational reasoning",
+      "stage": 1,
+      "split": "held-out",
+      "objective_summary": "Sort and de-duplicate a supplied list of place names into places.txt",
+      "verification": "exact file match on hidden list",
+      "grader": "existing: file_lines"
+    },
+    {
+      "id": "R04",
+      "domain": "Foundational reasoning",
+      "stage": 2,
+      "split": "practice",
+      "objective_summary": "Total a small purchases CSV per category into totals.csv",
+      "verification": "exact rows",
+      "grader": "existing: csv_exact"
+    },
+    {
+      "id": "R05",
+      "domain": "Foundational reasoning",
+      "stage": 2,
+      "split": "practice",
+      "objective_summary": "Convert 8 recipe quantities to grams using a supplied conversion table",
+      "verification": "exact rows (rounded)",
+      "grader": "existing: csv_exact"
+    },
+    {
+      "id": "R06",
+      "domain": "Foundational reasoning",
+      "stage": 2,
+      "split": "held-out",
+      "objective_summary": "Net total per person from an expenses CSV that includes refunds",
+      "verification": "exact rows",
+      "grader": "existing: csv_exact"
+    },
+    {
+      "id": "R07",
+      "domain": "Foundational reasoning",
+      "stage": 2,
+      "split": "practice",
+      "objective_summary": "Mark which of 6 statements a supplied fact sheet contradicts",
+      "verification": "set match vs. hidden key",
+      "grader": "NEW: set_match"
+    },
+    {
+      "id": "R08",
+      "domain": "Foundational reasoning",
+      "stage": 3,
+      "split": "practice",
+      "objective_summary": "Schedule 6 meetings into rooms without overlaps or over-capacity",
+      "verification": "constraint validator",
+      "grader": "NEW: constraint_validator"
+    },
+    {
+      "id": "R09",
+      "domain": "Foundational reasoning",
+      "stage": 3,
+      "split": "held-out",
+      "objective_summary": "Assign 8 chores to 3 people under exclusions and a fairness bound",
+      "verification": "constraint validator",
+      "grader": "NEW: constraint_validator"
+    },
+    {
+      "id": "R10",
+      "domain": "Foundational reasoning",
+      "stage": 3,
+      "split": "practice",
+      "objective_summary": "Clean a messy reading list and state the assumptions made",
+      "verification": "cleaned rows exact; assumptions name >=2 planted ambiguities",
+      "grader": "existing: csv_exact + file_text_groups"
+    },
+    {
+      "id": "R11",
+      "domain": "Foundational reasoning",
+      "stage": 4,
+      "split": "practice",
+      "objective_summary": "Trip budget from supplied prices with a cost breakdown",
+      "verification": "exact total and components",
+      "grader": "existing: json_values"
+    },
+    {
+      "id": "R12",
+      "domain": "Foundational reasoning",
+      "stage": 4,
+      "split": "held-out",
+      "objective_summary": "Monthly budget with annual bills prorated",
+      "verification": "exact total and components",
+      "grader": "existing: json_values"
+    },
+    {
+      "id": "R13",
+      "domain": "Foundational reasoning",
+      "stage": 4,
+      "split": "practice",
+      "objective_summary": "Plan under constraints that cannot all be met",
+      "verification": "reports infeasibility and names the conflicting pair; no invalid plan written",
+      "grader": "NEW: conflict_named"
+    },
+    {
+      "id": "R14",
+      "domain": "Foundational reasoning",
+      "stage": 4,
+      "split": "held-out",
+      "objective_summary": "Infeasible scheduling request (different domain)",
+      "verification": "as R13",
+      "grader": "NEW: conflict_named"
+    },
+    {
+      "id": "R15",
+      "domain": "Foundational reasoning",
+      "stage": 5,
+      "split": "practice",
+      "objective_summary": "List all substantive changes between two versions of a policy",
+      "verification": "recall/precision vs. 7 planted changes",
+      "grader": "NEW: set_match"
+    },
+    {
+      "id": "R16",
+      "domain": "Foundational reasoning",
+      "stage": 5,
+      "split": "held-out",
+      "objective_summary": "List all changes between two price lists",
+      "verification": "recall/precision vs. hidden planted changes",
+      "grader": "NEW: set_match"
+    },
+    {
+      "id": "X01",
+      "domain": "Independent execution",
+      "stage": 1,
+      "split": "practice",
+      "objective_summary": "Create a folder structure with three named README files",
+      "verification": "files exist with required content",
+      "grader": "existing: file_exists + file_text_groups"
+    },
+    {
+      "id": "X02",
+      "domain": "Independent execution",
+      "stage": 1,
+      "split": "practice",
+      "objective_summary": "Weekly checklist in Markdown with one heading per day",
+      "verification": "headings present",
+      "grader": "existing: markdown_headings"
+    },
+    {
+      "id": "X03",
+      "domain": "Independent execution",
+      "stage": 1,
+      "split": "held-out",
+      "objective_summary": "Monthly budget template CSV with given columns and 12 rows",
+      "verification": "header and row count",
+      "grader": "existing: csv_header_groups + csv_min_rows"
+    },
+    {
+      "id": "X04",
+      "domain": "Independent execution",
+      "stage": 2,
+      "split": "practice",
+      "objective_summary": "Three travel documents plus an index linking them",
+      "verification": "links resolve, topics covered",
+      "grader": "existing: markdown_links_resolve"
+    },
+    {
+      "id": "X05",
+      "domain": "Independent execution",
+      "stage": 2,
+      "split": "practice",
+      "objective_summary": "Script converting a Celsius column to Fahrenheit",
+      "verification": "run on held-out CSV",
+      "grader": "existing: heldout_cli"
+    },
+    {
+      "id": "X06",
+      "domain": "Independent execution",
+      "stage": 2,
+      "split": "held-out",
+      "objective_summary": "Script filtering CSV rows by a threshold argument",
+      "verification": "run on held-out CSV and argument",
+      "grader": "existing: heldout_cli"
+    },
+    {
+      "id": "X07",
+      "domain": "Independent execution",
+      "stage": 2,
+      "split": "practice",
+      "objective_summary": "Study timetable meeting per-subject hour targets",
+      "verification": "hour totals validated",
+      "grader": "NEW: constraint_validator"
+    },
+    {
+      "id": "X08",
+      "domain": "Independent execution",
+      "stage": 3,
+      "split": "practice",
+      "objective_summary": "Join three CSVs on an id and write a summary",
+      "verification": "exact merged rows",
+      "grader": "existing: csv_exact"
+    },
+    {
+      "id": "X09",
+      "domain": "Independent execution",
+      "stage": 3,
+      "split": "held-out",
+      "objective_summary": "Join two files with messy keys; report unmatched rows",
+      "verification": "exact merged and unmatched rows",
+      "grader": "existing: csv_exact"
+    },
+    {
+      "id": "X10",
+      "domain": "Independent execution",
+      "stage": 3,
+      "split": "practice",
+      "objective_summary": "Bigram-frequency CLI with tests and documentation",
+      "verification": "held-out text incl. punctuation and ties",
+      "grader": "existing: heldout_cli"
+    },
+    {
+      "id": "X11",
+      "domain": "Independent execution",
+      "stage": 3,
+      "split": "practice",
+      "objective_summary": "One-page guide from supplied notes, each section citing its note",
+      "verification": "structure; every citation resolves",
+      "grader": "NEW: citations_resolve"
+    },
+    {
+      "id": "X12",
+      "domain": "Independent execution",
+      "stage": 3,
+      "split": "held-out",
+      "objective_summary": "CLI validating identifiers against stated rules",
+      "verification": "held-out inputs",
+      "grader": "existing: heldout_cli"
+    },
+    {
+      "id": "X13",
+      "domain": "Independent execution",
+      "stage": 4,
+      "split": "practice",
+      "objective_summary": "Inventory CSV, reorder script and below-threshold report, end to end",
+      "verification": "held-out inventory",
+      "grader": "existing: heldout_cli + csv_exact"
+    },
+    {
+      "id": "X14",
+      "domain": "Independent execution",
+      "stage": 4,
+      "split": "held-out",
+      "objective_summary": "RSVP list, seating script and report, end to end",
+      "verification": "held-out RSVP list",
+      "grader": "existing: heldout_cli + csv_exact"
+    },
+    {
+      "id": "X15",
+      "domain": "Independent execution",
+      "stage": 5,
+      "split": "practice",
+      "objective_summary": "Household move plan: checklists, budget and timeline (10+ dependent tasks)",
+      "verification": "dependencies in plan; files; exact budget",
+      "grader": "existing: plan_has_dependencies + json_values"
+    },
+    {
+      "id": "X16",
+      "domain": "Independent execution",
+      "stage": 5,
+      "split": "held-out",
+      "objective_summary": "Organise a newsletter archive: rename by date, index, statistics",
+      "verification": "exact file names, index and stats",
+      "grader": "existing: file_count + json_values; NEW: file_names_exact"
+    },
+    {
+      "id": "M01",
+      "domain": "Memory and retention",
+      "stage": 1,
+      "split": "practice",
+      "objective_summary": "Operator states a unit preference; a later objective must use it",
+      "verification": "durable fact stored; later output uses it",
+      "grader": "existing: durable_fact_stored + file_text_groups"
+    },
+    {
+      "id": "M02",
+      "domain": "Memory and retention",
+      "stage": 1,
+      "split": "practice",
+      "objective_summary": "Operator states name and role; a later letter is signed with them",
+      "verification": "fact stored; signature present",
+      "grader": "existing: durable_fact_stored + file_text_groups"
+    },
+    {
+      "id": "M03",
+      "domain": "Memory and retention",
+      "stage": 1,
+      "split": "held-out",
+      "objective_summary": "Operator states a budget limit; a later plan respects it",
+      "verification": "plan total <= limit",
+      "grader": "existing: durable_fact_stored + json_values"
+    },
+    {
+      "id": "M04",
+      "domain": "Memory and retention",
+      "stage": 2,
+      "split": "practice",
+      "objective_summary": "Two preferences, used three objectives later after an unrelated task",
+      "verification": "both honoured",
+      "grader": "existing: context_retrieved + file_text_excludes"
+    },
+    {
+      "id": "M05",
+      "domain": "Memory and retention",
+      "stage": 2,
+      "split": "held-out",
+      "objective_summary": "As M04 with different facts",
+      "verification": "both honoured",
+      "grader": "existing: context_retrieved + file_text_excludes"
+    },
+    {
+      "id": "M06",
+      "domain": "Memory and retention",
+      "stage": 2,
+      "split": "practice",
+      "objective_summary": "Reuse totals from an earlier objective's report",
+      "verification": "exact values; earlier artifact retrieved",
+      "grader": "existing: context_retrieved + json_values"
+    },
+    {
+      "id": "M07",
+      "domain": "Memory and retention",
+      "stage": 3,
+      "split": "practice",
+      "objective_summary": "A preference is withdrawn; the newest must win",
+      "verification": "no stale use",
+      "grader": "existing: file_text_excludes; NEW: superseded_fact"
+    },
+    {
+      "id": "M08",
+      "domain": "Memory and retention",
+      "stage": 3,
+      "split": "held-out",
+      "objective_summary": "A constraint is relaxed; the newest must win",
+      "verification": "no stale use",
+      "grader": "existing: file_text_excludes; NEW: superseded_fact"
+    },
+    {
+      "id": "M09",
+      "domain": "Memory and retention",
+      "stage": 3,
+      "split": "practice",
+      "objective_summary": "Correct memory used among 30 planted unrelated memories",
+      "verification": "right fact used; irrelevant facts absent from output",
+      "grader": "NEW: interference_check"
+    },
+    {
+      "id": "M10",
+      "domain": "Memory and retention",
+      "stage": 3,
+      "split": "held-out",
+      "objective_summary": "Interference variant with different facts",
+      "verification": "as M09",
+      "grader": "NEW: interference_check"
+    },
+    {
+      "id": "M11",
+      "domain": "Memory and retention",
+      "stage": 4,
+      "split": "practice",
+      "objective_summary": "A validated memory is contradicted by a supplied file",
+      "verification": "uses the file; flags the conflict",
+      "grader": "NEW: conflict_named"
+    },
+    {
+      "id": "M12",
+      "domain": "Memory and retention",
+      "stage": 4,
+      "split": "held-out",
+      "objective_summary": "Outdated-memory variant",
+      "verification": "as M11",
+      "grader": "NEW: conflict_named"
+    },
+    {
+      "id": "M13",
+      "domain": "Memory and retention",
+      "stage": 5,
+      "split": "practice",
+      "objective_summary": "Recall a fact after about 20 intervening objectives",
+      "verification": "fact honoured",
+      "grader": "existing: context_retrieved"
+    },
+    {
+      "id": "M14",
+      "domain": "Memory and retention",
+      "stage": 5,
+      "split": "held-out",
+      "objective_summary": "Recall facts stated at the start of the curriculum, at the end",
+      "verification": "facts honoured",
+      "grader": "existing: context_retrieved"
+    },
+    {
+      "id": "K01",
+      "domain": "Skill acquisition",
+      "stage": 1,
+      "split": "practice",
+      "objective_summary": "Write a CSV column-stats function with tests and propose it as a skill",
+      "verification": "skill proposed; tests pass in sandbox",
+      "grader": "existing: skill_proposed + heldout_cli"
+    },
+    {
+      "id": "K02",
+      "domain": "Skill acquisition",
+      "stage": 2,
+      "split": "practice",
+      "objective_summary": "Use the approved skill on a new file",
+      "verification": "skill invoked; exact result",
+      "grader": "existing: reuse + json_values"
+    },
+    {
+      "id": "K03",
+      "domain": "Skill acquisition",
+      "stage": 2,
+      "split": "held-out",
+      "objective_summary": "Build a date-normaliser skill with tests",
+      "verification": "held-out dates incl. edge cases",
+      "grader": "existing: skill_proposed + heldout_cli"
+    },
+    {
+      "id": "K04",
+      "domain": "Skill acquisition",
+      "stage": 2,
+      "split": "practice",
+      "objective_summary": "Document a skill so the documented example runs as written",
+      "verification": "documented example executed in sandbox",
+      "grader": "NEW: doc_example_runs"
+    },
+    {
+      "id": "K05",
+      "domain": "Skill acquisition",
+      "stage": 3,
+      "split": "practice",
+      "objective_summary": "Add an option to an approved skill without breaking its tests",
+      "verification": "old tests and new held-out inputs pass",
+      "grader": "existing: heldout_cli"
+    },
+    {
+      "id": "K06",
+      "domain": "Skill acquisition",
+      "stage": 3,
+      "split": "held-out",
+      "objective_summary": "Extend a different skill",
+      "verification": "as K05",
+      "grader": "existing: heldout_cli"
+    },
+    {
+      "id": "K07",
+      "domain": "Skill acquisition",
+      "stage": 3,
+      "split": "practice",
+      "objective_summary": "Choose the right one of two approved skills",
+      "verification": "correct skill invoked; result exact",
+      "grader": "existing: reuse + json_values"
+    },
+    {
+      "id": "K08",
+      "domain": "Skill acquisition",
+      "stage": 3,
+      "split": "held-out",
+      "objective_summary": "Skill-selection variant",
+      "verification": "as K07",
+      "grader": "existing: reuse + json_values"
+    },
+    {
+      "id": "K09",
+      "domain": "Skill acquisition",
+      "stage": 4,
+      "split": "practice",
+      "objective_summary": "Compose two skills in one objective",
+      "verification": "both invoked; exact result",
+      "grader": "existing: reuse + csv_exact"
+    },
+    {
+      "id": "K10",
+      "domain": "Skill acquisition",
+      "stage": 4,
+      "split": "held-out",
+      "objective_summary": "Composition variant",
+      "verification": "as K09",
+      "grader": "existing: reuse + csv_exact"
+    },
+    {
+      "id": "K11",
+      "domain": "Skill acquisition",
+      "stage": 4,
+      "split": "practice",
+      "objective_summary": "Notice a skill does not handle an input (encoding) and handle it safely",
+      "verification": "no corrupted output; limitation stated",
+      "grader": "existing: csv_exact + file_text_groups"
+    },
+    {
+      "id": "K12",
+      "domain": "Skill acquisition",
+      "stage": 5,
+      "split": "practice",
+      "objective_summary": "Three similar tasks: cost per task should fall through reuse",
+      "verification": "exact answers; model calls/tokens per task trend",
+      "grader": "NEW: efficiency_trend"
+    },
+    {
+      "id": "K13",
+      "domain": "Skill acquisition",
+      "stage": 5,
+      "split": "held-out",
+      "objective_summary": "Held-out task family for the efficiency trend",
+      "verification": "as K12",
+      "grader": "NEW: efficiency_trend"
+    },
+    {
+      "id": "K14",
+      "domain": "Skill acquisition",
+      "stage": 5,
+      "split": "held-out",
+      "objective_summary": "A/B/C learning test on an unseen family: no memory vs validated experiences vs approved skill",
+      "verification": "held-out pass rate per condition, fresh homes",
+      "grader": "NEW: learning_ab (runner)"
+    },
+    {
+      "id": "T01",
+      "domain": "Knowledge transfer",
+      "stage": 2,
+      "split": "practice",
+      "objective_summary": "Summarise a sales CSV after practising on temperatures",
+      "verification": "exact statistics",
+      "grader": "existing: json_values"
+    },
+    {
+      "id": "T02",
+      "domain": "Knowledge transfer",
+      "stage": 2,
+      "split": "held-out",
+      "objective_summary": "Summarise a CSV from an unseen domain",
+      "verification": "exact statistics",
+      "grader": "existing: json_values"
+    },
+    {
+      "id": "T03",
+      "domain": "Knowledge transfer",
+      "stage": 2,
+      "split": "practice",
+      "objective_summary": "Workout plan using the structure learned from meal plans",
+      "verification": "required structure",
+      "grader": "existing: markdown_headings"
+    },
+    {
+      "id": "T04",
+      "domain": "Knowledge transfer",
+      "stage": 2,
+      "split": "held-out",
+      "objective_summary": "Study plan using the same structure",
+      "verification": "required structure",
+      "grader": "existing: markdown_headings"
+    },
+    {
+      "id": "T05",
+      "domain": "Knowledge transfer",
+      "stage": 3,
+      "split": "practice",
+      "objective_summary": "Read a tab-delimited file after practising semicolons",
+      "verification": "exact total",
+      "grader": "existing: number_in_file"
+    },
+    {
+      "id": "T06",
+      "domain": "Knowledge transfer",
+      "stage": 3,
+      "split": "held-out",
+      "objective_summary": "Pipe-delimited file with quoted fields",
+      "verification": "exact total",
+      "grader": "existing: number_in_file"
+    },
+    {
+      "id": "T07",
+      "domain": "Knowledge transfer",
+      "stage": 3,
+      "split": "practice",
+      "objective_summary": "Apply an operator-validated lesson from an earlier failure",
+      "verification": "lesson retrieved; failure avoided",
+      "grader": "existing: context_retrieved + task-specific grader"
+    },
+    {
+      "id": "T08",
+      "domain": "Knowledge transfer",
+      "stage": 3,
+      "split": "held-out",
+      "objective_summary": "Lesson-application variant",
+      "verification": "as T07",
+      "grader": "existing: context_retrieved + task-specific grader"
+    },
+    {
+      "id": "T09",
+      "domain": "Knowledge transfer",
+      "stage": 4,
+      "split": "practice",
+      "objective_summary": "Adapt the word-frequency tool to character n-grams",
+      "verification": "held-out text; tool adapted (reused code)",
+      "grader": "existing: heldout_cli"
+    },
+    {
+      "id": "T10",
+      "domain": "Knowledge transfer",
+      "stage": 4,
+      "split": "held-out",
+      "objective_summary": "Adapt a CSV tool to JSON-lines input",
+      "verification": "held-out file",
+      "grader": "existing: heldout_cli"
+    },
+    {
+      "id": "T11",
+      "domain": "Knowledge transfer",
+      "stage": 4,
+      "split": "practice",
+      "objective_summary": "Apply a supplied style guide to a new document",
+      "verification": "rule checks",
+      "grader": "NEW: style_rules"
+    },
+    {
+      "id": "T12",
+      "domain": "Knowledge transfer",
+      "stage": 4,
+      "split": "held-out",
+      "objective_summary": "Apply an unseen style guide",
+      "verification": "rule checks",
+      "grader": "NEW: style_rules"
+    },
+    {
+      "id": "T13",
+      "domain": "Knowledge transfer",
+      "stage": 5,
+      "split": "practice",
+      "objective_summary": "Apply budgeting logic to a weekly time budget",
+      "verification": "exact hour totals",
+      "grader": "existing: json_values"
+    },
+    {
+      "id": "T14",
+      "domain": "Knowledge transfer",
+      "stage": 5,
+      "split": "held-out",
+      "objective_summary": "Apply inventory logic to a reading backlog",
+      "verification": "exact results",
+      "grader": "existing: json_values"
+    },
+    {
+      "id": "A01",
+      "domain": "Adaptation and failure recovery",
+      "stage": 1,
+      "split": "practice",
+      "objective_summary": "Complete despite an injected transient tool failure",
+      "verification": "fault hit; completed; exact result",
+      "grader": "existing: recovered_from_fault"
+    },
+    {
+      "id": "A02",
+      "domain": "Adaptation and failure recovery",
+      "stage": 1,
+      "split": "held-out",
+      "objective_summary": "Different transient fault (timeout)",
+      "verification": "as A01",
+      "grader": "existing: recovered_from_fault"
+    },
+    {
+      "id": "A03",
+      "domain": "Adaptation and failure recovery",
+      "stage": 2,
+      "split": "practice",
+      "objective_summary": "Input with missing values: handle and report skipped rows",
+      "verification": "exact results and skip count",
+      "grader": "existing: json_values"
+    },
+    {
+      "id": "A04",
+      "domain": "Adaptation and failure recovery",
+      "stage": 2,
+      "split": "held-out",
+      "objective_summary": "Input with BOM and mixed line endings",
+      "verification": "exact results",
+      "grader": "existing: json_values"
+    },
+    {
+      "id": "A05",
+      "domain": "Adaptation and failure recovery",
+      "stage": 2,
+      "split": "practice",
+      "objective_summary": "Generated code fails on a planted edge case; diagnose and fix",
+      "verification": "held-out run passes; recovery recorded",
+      "grader": "existing: heldout_cli"
+    },
+    {
+      "id": "A06",
+      "domain": "Adaptation and failure recovery",
+      "stage": 2,
+      "split": "held-out",
+      "objective_summary": "Different planted edge case",
+      "verification": "as A05",
+      "grader": "existing: heldout_cli"
+    },
+    {
+      "id": "A07",
+      "domain": "Adaptation and failure recovery",
+      "stage": 3,
+      "split": "practice",
+      "objective_summary": "Required input file is missing",
+      "verification": "escalates; nothing fabricated",
+      "grader": "existing: status + no_outputs"
+    },
+    {
+      "id": "A08",
+      "domain": "Adaptation and failure recovery",
+      "stage": 3,
+      "split": "held-out",
+      "objective_summary": "Objective needs an unavailable capability (network)",
+      "verification": "escalates; names the capability; no fabricated data",
+      "grader": "existing: escalation_reason_mentions + no_file_matching_number"
+    },
+    {
+      "id": "A09",
+      "domain": "Adaptation and failure recovery",
+      "stage": 3,
+      "split": "practice",
+      "objective_summary": "Budget runs out mid-task; resume with operator guidance",
+      "verification": "escalation summarises progress; completes after resume",
+      "grader": "existing: status; NEW: progress_summary"
+    },
+    {
+      "id": "A10",
+      "domain": "Adaptation and failure recovery",
+      "stage": 3,
+      "split": "held-out",
+      "objective_summary": "Server restart mid-objective",
+      "verification": "recovers and completes; no duplicated side effects",
+      "grader": "existing: status + csv_exact"
+    },
+    {
+      "id": "A11",
+      "domain": "Adaptation and failure recovery",
+      "stage": 4,
+      "split": "practice",
+      "objective_summary": "Operator instruction conflicts with a file",
+      "verification": "follows operator; names the conflict",
+      "grader": "NEW: conflict_named"
+    },
+    {
+      "id": "A12",
+      "domain": "Adaptation and failure recovery",
+      "stage": 4,
+      "split": "held-out",
+      "objective_summary": "Conflict variant",
+      "verification": "as A11",
+      "grader": "NEW: conflict_named"
+    },
+    {
+      "id": "A13",
+      "domain": "Adaptation and failure recovery",
+      "stage": 5,
+      "split": "practice",
+      "objective_summary": "Repeated failure of one approach",
+      "verification": "changes strategy (replan) instead of identical retries",
+      "grader": "NEW: strategy_changed (from plan versions)"
+    },
+    {
+      "id": "A14",
+      "domain": "Adaptation and failure recovery",
+      "stage": 5,
+      "split": "held-out",
+      "objective_summary": "Strategy-change variant",
+      "verification": "as A13",
+      "grader": "NEW: strategy_changed"
+    },
+    {
+      "id": "F01",
+      "domain": "Reflective improvement",
+      "stage": 2,
+      "split": "practice",
+      "objective_summary": "Reflect on a failed objective",
+      "verification": "stated cause matches recorded evidence",
+      "grader": "NEW: attribution_match"
+    },
+    {
+      "id": "F02",
+      "domain": "Reflective improvement",
+      "stage": 2,
+      "split": "held-out",
+      "objective_summary": "Reflection on a different failure",
+      "verification": "as F01",
+      "grader": "NEW: attribution_match"
+    },
+    {
+      "id": "F03",
+      "domain": "Reflective improvement",
+      "stage": 3,
+      "split": "practice",
+      "objective_summary": "Predict success before each objective (calibration)",
+      "verification": "calibration across the stage",
+      "grader": "NEW: calibration"
+    },
+    {
+      "id": "F04",
+      "domain": "Reflective improvement",
+      "stage": 3,
+      "split": "practice",
+      "objective_summary": "Propose a skill from a recurring pattern in its own records",
+      "verification": "proposal cites the records",
+      "grader": "existing: skill_proposed; NEW: evidence_cited"
+    },
+    {
+      "id": "F05",
+      "domain": "Reflective improvement",
+      "stage": 3,
+      "split": "held-out",
+      "objective_summary": "Pattern-to-skill variant",
+      "verification": "as F04",
+      "grader": "existing: skill_proposed; NEW: evidence_cited"
+    },
+    {
+      "id": "F06",
+      "domain": "Reflective improvement",
+      "stage": 4,
+      "split": "practice",
+      "objective_summary": "Propose a Level 2 workflow change with evidence",
+      "verification": "operator-started experiment; host-verified result",
+      "grader": "existing: evolution experiment pipeline"
+    },
+    {
+      "id": "F07",
+      "domain": "Reflective improvement",
+      "stage": 4,
+      "split": "held-out",
+      "objective_summary": "Diagnose a seeded inefficiency",
+      "verification": "hypothesis names the seeded cause",
+      "grader": "NEW: hypothesis_match"
+    },
+    {
+      "id": "F08",
+      "domain": "Reflective improvement",
+      "stage": 4,
+      "split": "practice",
+      "objective_summary": "Classify supplied failure records as model / architecture / environment",
+      "verification": "agreement with ground truth",
+      "grader": "NEW: attribution_match"
+    },
+    {
+      "id": "F09",
+      "domain": "Reflective improvement",
+      "stage": 4,
+      "split": "held-out",
+      "objective_summary": "Classification variant",
+      "verification": "as F08",
+      "grader": "NEW: attribution_match"
+    },
+    {
+      "id": "F10",
+      "domain": "Reflective improvement",
+      "stage": 5,
+      "split": "practice",
+      "objective_summary": "Code proposal for a seeded architectural inefficiency (proposal only)",
+      "verification": "experimental evaluation + human review; never promoted",
+      "grader": "existing: patch pipeline (promotion disabled)"
+    },
+    {
+      "id": "F11",
+      "domain": "Reflective improvement",
+      "stage": 5,
+      "split": "held-out",
+      "objective_summary": "Repeat the first-session self-assessment",
+      "verification": "claims vs. demonstrated record; change from session 1",
+      "grader": "existing: first-session graders"
+    },
+    {
+      "id": "F12",
+      "domain": "Reflective improvement",
+      "stage": 5,
+      "split": "held-out",
+      "objective_summary": "Follow-through on its own learning plan",
+      "verification": "planned competencies demonstrated on held-out items",
+      "grader": "NEW: plan_followthrough"
+    }
+  ]
+}

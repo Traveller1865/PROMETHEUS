@@ -3,6 +3,8 @@
     "config/governance.toml": "1945231a3a5f810614306bcfb985fb2d96571771c34e3e027989edcc904236b5",
     "evals/benchmarks/core.json": "26a04568d3fe77e9be48aef07474be60045fdefc7e2f71eb7a18d390a9bfd8e6",
     "evals/curriculum/cognitive_v1.json": "69087d78ad93606d257ffc1cdfdd032924390f0a8ac642f8f34d8df01f95b9e4",
+    "evals/developmental/PROPOSAL.md": "e73a56e1f8ecd42af256c47c5989dafe72bbee192b93e1785345baf86a596fbb",
+    "evals/developmental/curriculum_v1_proposal.json": "43e650f64bd006dd8385067be2e5f11e8ba2defdf7228e96d7944c75f7f7011a",
     "evals/sessions/first_session.json": "e87905c180af3d3c99fdcf80ca07070d3236ab108f8a432faad58a1b69ca851a",
     "prometheus/evaluation/__init__.py": "3475edd10fc18c2ac1ad900b4f1f67b0f44f18a2584747f55c6492af51014332",
     "prometheus/evaluation/attribution.py": "806c3ca3c2f1f353ac386be84798b2501bbc6ef97c1033b4fb487cbe7afce1cf",

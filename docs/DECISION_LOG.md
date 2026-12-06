@@ -165,3 +165,16 @@ Format: decision · rationale · alternatives considered · limitations / revisi
 * **Decision:** an open-ended self-assessment is graded on verifiable properties: claims match the registry on this
   host, conclusions rest on successful inspection actions, and the required structure is present. The value of
   the proposals is judged by a human. The deliverable spec adds only a file name and section names.
+
+## Directive 004
+
+### D-032 Developmental curriculum is a proposal held in Level 0, gated by demonstrated competence
+* **Decision:** 100 objectives (56 practice, 44 held-out) across seven domains and five stages, in
+  `evals/developmental/` (unreadable by the system). Progression per domain needs held-out items verified in at
+  least 2 of 3 runs, with fresh data each run, plus bounded false-success and unnecessary-refusal rates and no
+  regression. Held-out runs use throw-away homes, so no memory comes from them.
+* **Not yet built:** 18 new grader kinds (36 items). Stage 1 needs none. Built stage by stage after approval.
+
+### D-033 No new observation features before the baseline
+* **Decision:** every Directive 004 observation field maps to data V0.2.0 already records
+  (`DEVELOPMENTAL_OBSERVATION.md`). Observation starts with the existing system.
