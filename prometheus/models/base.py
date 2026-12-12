@@ -21,6 +21,7 @@ class ModelRequest(BaseModel):
     temperature: float = 0.0
     # Limits set by deterministic code. Providers that can honour them do; they are never shown to the model.
     max_tokens: int | None = None
+    stop: list[str] = []                 # ends generation; a response cut here must still pass validation
     deadline_s: float | None = None                                # seconds left in the objective's wall budget
     abort_check: Any = Field(default=None, exclude=True, repr=False)  # () -> reason | None; polled while running
 

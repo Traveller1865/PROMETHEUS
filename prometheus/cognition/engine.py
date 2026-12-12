@@ -19,7 +19,7 @@ from pydantic import BaseModel, ValidationError
 from ..db import Database, new_id, now
 from ..governance import AuditLog
 from ..models import ModelError, ModelProvider, ModelRequest
-from .compact import constrain_tools, render, require_fields
+from .compact import constrain_tools, limit_items, render, require_fields
 from ..schemas import FailureReflection, ImprovementProposal, Lessons, ObjectiveAnalysis, Plan, PlanCritique
 
 T = TypeVar("T", bound=BaseModel)
@@ -63,10 +63,13 @@ class CognitiveEngine:
             prompt = prompts[purpose] + "\n\n" + render_context(context)
         if opts.get("required"):
             json_schema = require_fields(json_schema, opts["required"])
+        if opts.get("max_items"):
+            json_schema = limit_items(json_schema, opts["max_items"])
         if opts.get("tool_enum") and tools:
             json_schema = constrain_tools(json_schema, tools)
         req = ModelRequest(purpose=purpose, system=system, prompt=prompt, context=context, json_schema=json_schema,
-                           max_tokens=(opts.get("max_tokens") or {}).get(purpose), abort_check=self.abort_check)
+                           max_tokens=(opts.get("max_tokens") or {}).get(purpose), abort_check=self.abort_check,
+                           stop=opts.get("stop") or [])
         calls, last_err = 0, None
         for _ in range(2):
             calls += 1

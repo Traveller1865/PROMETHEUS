@@ -198,6 +198,8 @@ class LlamaCppProvider(ModelProvider):
                                                 "strict": True}},
             "chat_template_kwargs": {"enable_thinking": bool(self.think)},
         }
+        if request.stop:
+            body["stop"] = request.stop
         record = {"id": rid, "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                   "provider": self.name, "label": self.model, "base_url": self.base_url,
                   "purpose": request.purpose, "system": request.system, "prompt": request.prompt,

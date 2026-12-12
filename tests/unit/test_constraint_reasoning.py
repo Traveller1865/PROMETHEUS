@@ -112,6 +112,13 @@ def test_consequential_fields_are_mandatory_in_the_request_schema():
     assert "verbatim_quote" in s["$defs"]["KnowledgeConflict"]["required"]
 
 
+def test_plan_length_is_bounded_in_the_request_schema():
+    """Regression (D007 H1/H2): 40 repeated tasks, and endless closing braces, each burned a whole token allowance."""
+    req = json.loads((ROOT / "prometheus/workflows/local.json").read_text())["request"]
+    s = compact.limit_items(Plan.model_json_schema(), req["max_items"])
+    assert s["properties"]["tasks"]["maxItems"] == 8 and req["stop"]
+
+
 class Scripted(ModelProvider):
     """Returns prepared plans in order; every other purpose gets a minimal valid answer."""
     name = model = "scripted"

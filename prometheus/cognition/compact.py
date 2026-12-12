@@ -111,3 +111,13 @@ def require_fields(schema: dict, required: dict[str, list[str]]) -> dict:
         if want:
             part["required"] = [f for f in part["properties"] if f in {*part.get("required", []), *want}]
     return schema
+
+
+def limit_items(schema: dict, limits: dict[str, dict[str, int]]) -> dict:
+    """Bound list lengths in the schema the model sees ({schema title: {field: max}}), so a repetition loop ends."""
+    schema = json.loads(json.dumps(schema))
+    for part in [schema, *schema.get("$defs", {}).values()]:
+        for field, n in limits.get(part.get("title"), {}).items():
+            if field in part.get("properties", {}):
+                part["properties"][field]["maxItems"] = n
+    return schema
