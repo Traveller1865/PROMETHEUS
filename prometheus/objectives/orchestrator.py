@@ -301,6 +301,8 @@ class Orchestrator:
         if constraints:
             ctx["verified_requirements"] = [c.quote for c in constraints if c.status == "verified"
                                             and c.kind != "file_required"]
+        if n := int(workflow.get("input_preview_chars", 0)):
+            ctx["input_previews"] = self._input_previews(oid, ctx["input_files"], n)
         reviewed = "max_plan_repairs" in workflow     # deterministic review (Directive 007 §8)
         max_repairs = int(workflow.get("max_plan_repairs", 1))
 
@@ -643,6 +645,20 @@ class Orchestrator:
             "validated_knowledge": knowledge,
             "unverified_hypotheses": hypotheses,
         }
+
+    def _input_previews(self, oid: str, files: list[str], limit: int) -> dict[str, dict]:
+        """The start of each operator-provided text file, so code is not planned against guessed columns (D007 H3).
+        A partial preview says so; the whole file stays available through file_read."""
+        out = {}
+        for rel in files[:6]:
+            try:
+                text = self.rt.workspace(oid).joinpath(rel).read_bytes().decode("utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            part = text if len(text) <= limit else text[:limit].rsplit("\n", 1)[0]
+            out[rel] = {"start_of_file": part, "shown": "whole file" if part == text else
+                        f"PARTIAL: first {len(part)} of {len(text)} characters"}
+        return out
 
     def _observations(self, oid: str) -> list[dict]:
         out = []

@@ -155,6 +155,15 @@ def test_wrong_duration_is_repaired_before_execution(rt):
     assert obj["evaluation"]["not_verified"]["model_interpretation"] == ["one hour"]
 
 
+def test_input_previews_are_bounded_and_say_when_partial(rt):
+    """Regression (D007 H3): a script was planned against a guessed column name."""
+    orch = Orchestrator(rt)
+    oid = orch.submit(ObjectiveCreate(description=OBJ, inputs={"a.csv": "item,price\nx,$1\n", "b.csv": "row\n" * 50}))
+    p = orch._input_previews(oid, ["inputs/a.csv", "inputs/b.csv"], 40)
+    assert p["inputs/a.csv"] == {"start_of_file": "item,price\nx,$1\n", "shown": "whole file"}
+    assert p["inputs/b.csv"]["shown"].startswith("PARTIAL: first") and len(p["inputs/b.csv"]["start_of_file"]) <= 40
+
+
 def test_sound_simple_plan_skips_the_model_critique(rt):
     p = Scripted(plan(agenda(20, 40)))
     _, obj = run(rt, p)

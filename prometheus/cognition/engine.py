@@ -25,7 +25,7 @@ from ..schemas import FailureReflection, ImprovementProposal, Lessons, Objective
 T = TypeVar("T", bound=BaseModel)
 
 UNTRUSTED_KEYS = {"error", "output", "stderr", "stdout", "file_content", "relevant_memories", "observations",
-                  "relevant_experience", "validated_knowledge", "unverified_hypotheses", "errors", "failures"}
+                  "relevant_experience", "validated_knowledge", "unverified_hypotheses", "errors", "failures", "input_previews"}
 
 
 class CognitionError(Exception):
