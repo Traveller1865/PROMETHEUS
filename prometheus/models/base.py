@@ -9,7 +9,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class ModelRequest(BaseModel):
@@ -19,6 +19,10 @@ class ModelRequest(BaseModel):
     context: dict[str, Any] = {}  # structured facts also rendered into the prompt
     json_schema: dict[str, Any]
     temperature: float = 0.0
+    # Limits set by deterministic code. Providers that can honour them do; they are never shown to the model.
+    max_tokens: int | None = None
+    deadline_s: float | None = None                                # seconds left in the objective's wall budget
+    abort_check: Any = Field(default=None, exclude=True, repr=False)  # () -> reason | None; polled while running
 
 
 class ModelUsage(BaseModel):
@@ -40,7 +44,8 @@ class ModelError(Exception):
 
     def __init__(self, message: str, kind: str = "provider_error"):
         super().__init__(message)
-        self.kind = kind  # unavailable | model_not_found | timeout | provider_error
+        self.kind = kind  # unavailable | model_not_found | timeout | provider_error | unauthorized |
+        #                    context_overflow | resource_limited | cancelled
 
 
 class ModelProvider(ABC):

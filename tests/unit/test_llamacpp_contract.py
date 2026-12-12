@@ -9,6 +9,7 @@ import pytest
 
 from prometheus.models import ModelError, ModelRequest, provider_from_spec
 from prometheus.models.llamacpp import LlamaCppProvider
+from prometheus.models.resources import ResourceGuard, ResourceLimits, Sample
 
 
 def _req():
@@ -17,8 +18,9 @@ def _req():
 
 
 class _Fake:
-    def __init__(self, reply=None, delay=0.0, status=200):
-        self.reply, self.delay, self.status, self.bodies = reply, delay, status, []
+    def __init__(self, reply=None, delay=0.0, status=200, routes=None):
+        self.reply, self.delay, self.status, self.routes = reply, delay, status, routes or {}
+        self.bodies, self.headers, self.paths = [], [], []
 
     def __enter__(self):
         fake = self
@@ -29,8 +31,10 @@ class _Fake:
 
             def do_POST(self):
                 fake.bodies.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+                fake.headers.append(dict(self.headers))
+                fake.paths.append(self.path)
                 time.sleep(fake.delay)
-                out = json.dumps(fake.reply).encode()
+                out = json.dumps(fake.routes.get(self.path, fake.reply)).encode()
                 try:
                     self.send_response(fake.status)
                     self.send_header("Content-Type", "application/json")
@@ -38,6 +42,12 @@ class _Fake:
                     self.wfile.write(out)
                 except (BrokenPipeError, ConnectionResetError):
                     pass
+
+            def do_GET(self):
+                fake.paths.append(self.path)
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps(fake.routes.get(self.path, {})).encode())
 
         self.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
@@ -115,3 +125,77 @@ def test_routing_builds_llamacpp_and_never_falls_back(tmp_path):
         p.generate(_req())
     with pytest.raises(ValueError):
         provider_from_spec({"provider": "llamacpp", "model": "P-000", "base_url": "http://203.0.113.1:8080"})
+
+
+# ------------------------------------------------------------ Directive 007: key, limits, cancellation, context
+def _key(tmp_path, mode=0o600):
+    k = tmp_path / "api.key"
+    k.write_text("s3cret-test-value\n")
+    k.chmod(mode)
+    return k
+
+
+def test_api_key_is_sent_but_never_recorded(tmp_path):
+    with _Fake(OK) as f:
+        p = LlamaCppProvider("P-000", base_url=f.url, transcript_dir=tmp_path / "t", api_key_file=_key(tmp_path))
+        resp = p.generate(_req())
+    assert f.headers[0]["Authorization"] == "Bearer s3cret-test-value"
+    recorded = next((tmp_path / "t").glob("*.json")).read_text() + json.dumps(p.describe()) + resp.model_dump_json()
+    assert "s3cret-test-value" not in recorded and "s3cret" not in json.dumps(f.bodies)
+
+
+def test_key_file_must_be_private(tmp_path):
+    p = LlamaCppProvider("P-000", base_url="http://127.0.0.1:9", transcript_dir=tmp_path / "t",
+                         api_key_file=_key(tmp_path, 0o644))
+    with pytest.raises(ModelError) as e:
+        p.generate(_req())
+    assert e.value.kind == "unauthorized" and "s3cret" not in str(e.value)
+
+
+def test_rejected_key_is_unauthorized(tmp_path):
+    with _Fake({"error": "no"}, status=401) as f, pytest.raises(ModelError) as e:
+        LlamaCppProvider("P-000", base_url=f.url, transcript_dir=tmp_path).generate(_req())
+    assert e.value.kind == "unauthorized"
+
+
+def test_abort_check_cancels_a_running_request(tmp_path):
+    t0 = time.monotonic()
+    with _Fake(OK, delay=6.0) as f, pytest.raises(ModelError) as e:
+        LlamaCppProvider("P-000", base_url=f.url, transcript_dir=tmp_path).generate(
+            _req().model_copy(update={"abort_check": lambda: "emergency stop"}))
+    assert e.value.kind == "cancelled" and time.monotonic() - t0 < 5
+
+
+def test_deadline_bounds_the_request(tmp_path):
+    with _Fake(OK, delay=4.0) as f, pytest.raises(ModelError) as e:
+        LlamaCppProvider("P-000", base_url=f.url, timeout=60, transcript_dir=tmp_path).generate(
+            _req().model_copy(update={"deadline_s": 1.0}))
+    assert e.value.kind == "timeout"
+
+
+def test_resource_guard_defers_then_refuses(tmp_path):
+    slept = []
+    low = Sample(5, 100.0, 100)
+    guard = ResourceGuard(ResourceLimits(defer_seconds=20, poll_seconds=10), lambda: low, slept.append)
+    with _Fake(OK) as f, pytest.raises(ModelError) as e:
+        LlamaCppProvider("P-000", base_url=f.url, transcript_dir=tmp_path, guard=guard).generate(_req())
+    assert e.value.kind == "resource_limited" and slept == [10, 10] and f.bodies == []
+
+
+def test_resource_guard_continues_after_recovery():
+    samples = iter([Sample(5, 0, 100), Sample(60, 0, 100)])
+    problem, waited, _ = ResourceGuard(ResourceLimits(), lambda: next(samples), lambda s: None).wait_until_ok()
+    assert problem is None and waited == 10
+
+
+def test_unreadable_measurements_do_not_block():
+    assert ResourceGuard().breach(Sample(None, None, None)) is None
+
+
+def test_context_overflow_is_refused_not_truncated(tmp_path):
+    routes = {"/apply-template": {"prompt": "p"}, "/tokenize": {"tokens": list(range(900))},
+              "/props": {"default_generation_settings": {"n_ctx": 1000}}}
+    with _Fake(OK, routes=routes) as f, pytest.raises(ModelError) as e:
+        LlamaCppProvider("P-000", base_url=f.url, transcript_dir=tmp_path, max_tokens=200,
+                         check_context=True).generate(_req())
+    assert e.value.kind == "context_overflow" and "/v1/chat/completions" not in f.paths

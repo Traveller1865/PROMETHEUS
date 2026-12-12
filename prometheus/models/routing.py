@@ -39,7 +39,8 @@ def provider_from_spec(spec: dict[str, Any], defaults: dict[str, Any] | None = N
     if kind == "llamacpp":
         if not spec.get("model"):
             raise ValueError("llamacpp provider requires a model label (e.g. P-000)")
-        opts = {k: spec[k] for k in ("base_url", "timeout", "max_tokens", "seed", "think", "transcript_dir")
+        opts = {k: spec[k] for k in ("base_url", "timeout", "max_tokens", "seed", "think", "transcript_dir",
+                                  "api_key_file", "resource_limits", "check_context")
                 if k in spec}
         return LlamaCppProvider(spec["model"], **opts)
     if kind == "supervised":
