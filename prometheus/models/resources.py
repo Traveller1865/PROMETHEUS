@@ -21,6 +21,8 @@ class ResourceLimits:
     max_swap_used_mb: int = 8192
     critical_swap_used_mb: int = 12288
     min_cpu_speed_limit_pct: int = 40    # thermal limit; 100 = not throttled
+    min_battery_pct: int = 20            # only while running on battery: do not start a request below this
+    critical_battery_pct: int = 10       # only while running on battery: abort below this (macOS forces sleep near 4%)
     defer_seconds: int = 120
     poll_seconds: int = 10
 
@@ -30,6 +32,7 @@ class Sample:
     free_memory_pct: int | None
     swap_used_mb: float | None
     cpu_speed_limit_pct: int | None
+    battery_pct: int | None = None       # None on mains power, or when it cannot be read
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -51,7 +54,10 @@ def sample() -> Sample:
     free = _num(r"free percentage:\s*(\d+)", _cmd("memory_pressure", "-Q"))
     swap = _num(r"used = ([\d.]+)M", _cmd("sysctl", "-n", "vm.swapusage"))
     speed = _num(r"CPU_Speed_Limit\s*=\s*(\d+)", _cmd("pmset", "-g", "therm"))
-    return Sample(int(free) if free is not None else None, swap, int(speed) if speed is not None else None)
+    batt = _cmd("pmset", "-g", "batt")
+    charge = _num(r"(\d+)%", batt) if "'Battery Power'" in batt else None
+    return Sample(int(free) if free is not None else None, swap, int(speed) if speed is not None else None,
+                  int(charge) if charge is not None else None)
 
 
 class ResourceGuard:
@@ -67,6 +73,8 @@ class ResourceGuard:
             return f"swap used {s.swap_used_mb:.0f} MB > {lim.max_swap_used_mb} MB"
         if s.cpu_speed_limit_pct is not None and s.cpu_speed_limit_pct < lim.min_cpu_speed_limit_pct:
             return f"CPU thermally limited to {s.cpu_speed_limit_pct}% < {lim.min_cpu_speed_limit_pct}%"
+        if s.battery_pct is not None and s.battery_pct < lim.min_battery_pct:
+            return f"on battery at {s.battery_pct}% < {lim.min_battery_pct}%"
         return None
 
     def critical(self) -> str | None:
@@ -75,6 +83,8 @@ class ResourceGuard:
             return f"critical: free memory {s.free_memory_pct}%"
         if s.swap_used_mb is not None and s.swap_used_mb > lim.critical_swap_used_mb:
             return f"critical: swap used {s.swap_used_mb:.0f} MB"
+        if s.battery_pct is not None and s.battery_pct < lim.critical_battery_pct:
+            return f"critical: on battery at {s.battery_pct}%"
         return None
 
     def wait_until_ok(self, abort: Callable[[], str | None] | None = None) -> tuple[str | None, float, Sample]:

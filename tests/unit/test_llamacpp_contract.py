@@ -199,3 +199,11 @@ def test_context_overflow_is_refused_not_truncated(tmp_path):
         LlamaCppProvider("P-000", base_url=f.url, transcript_dir=tmp_path, max_tokens=200,
                          check_context=True).generate(_req())
     assert e.value.kind == "context_overflow" and "/v1/chat/completions" not in f.paths
+
+
+def test_low_battery_defers_and_aborts_but_mains_power_does_not():
+    """Regression: a run on battery drained the Mac to 4% and macOS forced it to sleep mid-objective."""
+    at = lambda pct: ResourceGuard(sampler=lambda: Sample(60, 0, 100, pct))  # noqa: E731
+    assert "battery" in at(15).breach(Sample(60, 0, 100, 15)) and at(15).critical() is None
+    assert "battery" in at(6).critical()
+    assert at(None).breach(Sample(60, 0, 100, None)) is None and at(None).critical() is None

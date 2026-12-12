@@ -22,6 +22,7 @@ ap.add_argument("--phase", choices=["A", "B", "D"], required=True)
 ap.add_argument("--home", required=True)
 ap.add_argument("--attempt", default="1")
 ap.add_argument("--revision", help="file with the Phase C findings (names and behaviour only) for the one allowed revision")
+ap.add_argument("--assistance", type=int, choices=[1, 2, 3], default=1, help="Phase B only; see assistance.json")
 a = ap.parse_args()
 p = json.loads((Path(__file__).parent / "spec.json").read_text())["phases"][a.phase]
 home = Path(a.home).resolve()
@@ -39,6 +40,9 @@ assert rt.integrity_ok, rt.integrity_problems
 orch = Orchestrator(rt)
 before = {s["id"] for s in rt.skills.list()}
 text = p["objective"]
+levels = json.loads((Path(__file__).parent / "assistance.json").read_text())
+if a.phase == "B" and a.assistance > 1:
+    text = levels["levels"][str(a.assistance)]["text"]
 if a.revision:
     text = Path(a.revision).read_text().strip()
 t0 = time.monotonic()
@@ -48,7 +52,9 @@ ws = rt.workspace(oid)
 calls = rt.db.all("SELECT purpose, provider, prompt_tokens, completion_tokens, latency_ms, ok FROM model_calls "
                   "WHERE objective_id=? ORDER BY created_at", (oid,))
 execs = rt.db.all("SELECT tool, ok, error FROM tool_executions WHERE objective_id=? ORDER BY started_at", (oid,))
-out = {"phase": a.phase, "attempt": a.attempt, "home": home.name, "objective_id": oid, "status": obj["status"],
+level = {"A": 0, "B": a.assistance}.get(a.phase)
+out = {"phase": a.phase, "attempt": a.attempt, "assistance_level": level, "assistance_label": levels["labels"].get(str(level)),
+       "evaluator_feedback_given": bool(a.revision), "objective_text": text, "home": home.name, "objective_id": oid, "status": obj["status"],
        "status_reason": obj["status_reason"], "wall_s": round(time.monotonic() - t0, 1),
        "approved_skills_at_start": [s["name"] for s in rt.skills.list("approved")],
        "grade": grade.report((ws / p["file"]).read_text() if (ws / p["file"]).is_file() else None, p["expected"], p["agree"])
