@@ -16,7 +16,7 @@ from typing import Callable
 
 from ..cognition import CognitionError, CognitiveEngine, validate_plan
 from ..cognition.constraints import Constraint, check_all, extract
-from ..cognition.lint import critique_triggers, lint_plan
+from ..cognition.lint import align_checks, critique_triggers, lint_plan
 from ..db import dumps, loads, now
 from ..evaluation.checks import run_checks
 from ..execution import ToolContext, ToolResult, copy_inputs
@@ -305,6 +305,9 @@ class Orchestrator:
         max_repairs = int(workflow.get("max_plan_repairs", 1))
 
         def problems_of(p: Plan) -> list[str]:
+            if reviewed and (aligned := align_checks(p)):
+                self._decision(oid, "decision.checks_aligned", f"Heading checks matched to planned headings: {aligned[:3]}",
+                               {"aligned": aligned})
             found = validate_plan(p, allowed, set(self.rt.tools))
             return found or (lint_plan(p, self.rt.tools, constraints, ctx["input_files"], self._existing_files(oid),
                                        [x["name"] for x in self.rt.skills.list("approved")]) if reviewed else [])

@@ -9,7 +9,7 @@ import pytest
 
 from prometheus.cognition import compact
 from prometheus.cognition.constraints import check, extract, measure_duration
-from prometheus.cognition.lint import critique_triggers, lint_plan
+from prometheus.cognition.lint import align_checks, critique_triggers, lint_plan
 from prometheus.execution import builtin_tools
 from prometheus.models import ModelError, ModelProvider, ModelResponse, ModelUsage
 from prometheus.objectives import Orchestrator
@@ -55,6 +55,21 @@ def test_lint_reports_unmet_requirement_and_bad_arguments():
     bad = plan(agenda(20, 40))
     bad.tasks[0].args = {"path": "agenda.md"}
     assert "invalid arguments" in lint_plan(bad, tools, cs, [], [], [])[0]
+
+
+def test_numbered_headings_do_not_fail_the_models_own_check():
+    """Regression (D007 H1): correct deliverable, but the check said 'Safety Briefing' and the heading '2. Safety Briefing'."""
+    p = plan("# A\n## 1. Intro (20 min)\n## 2. Safety Briefing (40 min)\n")
+    p.success_checks[0].kind, p.success_checks[0].params = "markdown_headings", {"path": "agenda.md",
+                                                                                 "headings": ["Safety Briefing"]}
+    assert align_checks(p) and p.success_checks[0].params["headings"] == ["2. Safety Briefing (40 min)"]
+    assert lint_plan(p, builtin_tools(), extract(OBJ), [], [], []) == []
+
+
+def test_contradictory_own_check_is_reported_before_execution():
+    p = plan(agenda(20, 40))
+    p.success_checks[0].kind, p.success_checks[0].params = "file_contains", {"path": "agenda.md", "text": ["Lunch"]}
+    assert "contradicts" in lint_plan(p, builtin_tools(), extract(OBJ), [], [], [])[0]
 
 
 def test_critique_triggers():

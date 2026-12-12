@@ -28,8 +28,9 @@ def main() -> int:
     ap.add_argument("--home")
     ap.add_argument("--tag", default="")
     ap.add_argument("--no-skill", action="store_true", help="withhold invoke_skill (comparison condition)")
+    ap.add_argument("--spec", default="exercises.json")
     a = ap.parse_args()
-    data = json.loads((Path(__file__).parent / "exercises.json").read_text())
+    data = json.loads((Path(__file__).parent / a.spec).read_text())
     spec = {**data["exercises"], **data["skill"]}
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)

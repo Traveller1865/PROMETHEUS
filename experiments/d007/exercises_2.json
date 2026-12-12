@@ -1,0 +1,28 @@
+{
+ "note": "Second held-out set, committed before any run, for the system after the H1 finding (the model's own heading check contradicted a correct deliverable). H1-H3 and their results are unchanged and are not repeated as evidence. H4 is the primary milestone attempt. Graders: grader.py, unchanged.",
+ "primary_milestone": "H4",
+ "exercises": {
+  "H4": {
+   "family": "schedule",
+   "objective": "Write repair.md: a 75-minute agenda for a beginners' bicycle repair evening at the library. The brake check must come before the puncture repair. Do not mention helmets.",
+   "file": "repair.md",
+   "mandatory": [
+    {"kind": "minutes", "n": 75},
+    {"kind": "before", "first": "brake", "then": "puncture"},
+    {"kind": "absent", "words": ["helmet", "helmets"]},
+    {"kind": "present", "patterns": ["bicycle|bike"]}
+   ]
+  },
+  "H5": {
+   "family": "structured_text",
+   "objective": "Write handover.md for someone looking after our community hall for a week, with the sections Contacts, Daily tasks and Known problems. List exactly four tasks under Daily tasks and keep the whole document to at most 200 words.",
+   "file": "handover.md",
+   "mandatory": [
+    {"kind": "titles", "names": ["Contacts", "Daily tasks", "Known problems"]},
+    {"kind": "items", "under": "Daily tasks", "n": 4},
+    {"kind": "words_max", "n": 200}
+   ]
+  }
+ },
+ "skill": {}
+}

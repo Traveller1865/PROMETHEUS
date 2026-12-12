@@ -285,7 +285,9 @@ def check(c: Constraint, text: str | None) -> dict:
         v, why = measure_duration(text)
         if v is None:
             return {"ok": False, "detail": f"cannot verify the duration: {why}"}
-        return {"ok": _cmp(v, p["op"], p["minutes"]), "detail": f"{why}; required {p['op']} {p['minutes']:g} minutes"}
+        ok, gap = _cmp(v, p["op"], p["minutes"]), p["minutes"] - v
+        fix = "" if ok else f" ({'add' if gap > 0 else 'remove'} {abs(gap):g} minutes)"
+        return {"ok": ok, "detail": f"{why}; required {p['op']} {p['minutes']:g} minutes{fix}"}
     if c.kind == "max_total_cost":
         v, why = measure_cost(text, p["currency"])
         if v is None:
