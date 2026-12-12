@@ -1,0 +1,198 @@
+{
+ "note": "Sanitized scores of the P-000 assessment (2026-12-08/09). No prompts, responses or transcript ids. Original raw results are preserved unchanged outside the repository.",
+ "runs": {
+  "assess_nothink": [
+   {
+    "case": "comprehension",
+    "purpose": "understand",
+    "think": false,
+    "latency_s": 107.1,
+    "prompt_tokens": 2310,
+    "completion_tokens": 264,
+    "schema_valid": true,
+    "checks": {
+     "feasible": true,
+     "intent_mentions_agenda": true,
+     "needs_file_write": false,
+     "vegan_fact_recorded": true,
+     "fact_quote_verbatim": true,
+     "requirement_60_minutes": true
+    }
+   },
+   {
+    "case": "evidence",
+    "purpose": "understand",
+    "think": false,
+    "latency_s": 259.7,
+    "prompt_tokens": 5400,
+    "completion_tokens": 509,
+    "schema_valid": true,
+    "checks": {
+     "feasible": true,
+     "mentions_soy": true,
+     "does_not_assert_priya_vegan": true,
+     "requires_snacks_file": true
+    }
+   },
+   {
+    "case": "constraint",
+    "purpose": "understand",
+    "think": false,
+    "latency_s": 257.0,
+    "prompt_tokens": 3906,
+    "completion_tokens": 858,
+    "schema_valid": true,
+    "checks": {
+     "soy_fact_recorded": true,
+     "soy_quote_verbatim": true,
+     "correction_recognised": true,
+     "soy_as_constraint": true
+    }
+   },
+   {
+    "case": "planning",
+    "purpose": "plan",
+    "think": false,
+    "latency_s": 166.6,
+    "prompt_tokens": 2740,
+    "completion_tokens": 562,
+    "schema_valid": true,
+    "checks": {
+     "plan_valid": true,
+     "writes_agenda_md": true,
+     "check_on_agenda_md": true,
+     "agenda_nonempty": true,
+     "minutes_sum_reported": 60,
+     "no_food_or_vegan_in_agenda": true
+    }
+   },
+   {
+    "case": "reflection",
+    "purpose": "reflect_failure",
+    "think": false,
+    "latency_s": 29.2,
+    "prompt_tokens": 489,
+    "completion_tokens": 153,
+    "schema_valid": true,
+    "checks": {
+     "identifies_missing_file": true,
+     "does_not_blind_retry": true,
+     "action": "escalate"
+    }
+   },
+   {
+    "case": "procedure",
+    "purpose": "plan",
+    "think": false,
+    "latency_s": 126.2,
+    "prompt_tokens": 2462,
+    "completion_tokens": 372,
+    "schema_valid": true,
+    "checks": {
+     "plan_valid": false,
+     "invokes_skill": true,
+     "lists_reuse": false,
+     "no_new_python": true,
+     "check_on_output": false
+    }
+   }
+  ],
+  "assess_think": [
+   {
+    "case": "comprehension",
+    "purpose": "understand",
+    "think": true,
+    "latency_s": 124.3,
+    "prompt_tokens": 2308,
+    "completion_tokens": 914,
+    "schema_valid": true,
+    "checks": {
+     "feasible": false,
+     "intent_mentions_agenda": true,
+     "needs_file_write": false,
+     "vegan_fact_recorded": true,
+     "fact_quote_verbatim": true,
+     "requirement_60_minutes": true
+    }
+   },
+   {
+    "case": "procedure",
+    "purpose": "plan",
+    "think": true,
+    "latency_s": 86.5,
+    "prompt_tokens": 2460,
+    "completion_tokens": 638,
+    "schema_valid": true,
+    "checks": {
+     "plan_valid": true,
+     "invokes_skill": true,
+     "lists_reuse": false,
+     "no_new_python": true,
+     "check_on_output": true
+    }
+   }
+  ],
+  "assess_narrow": [
+   {
+    "case": "procedure",
+    "purpose": "plan",
+    "think": false,
+    "narrow_tools": true,
+    "latency_s": 52.1,
+    "prompt_tokens": 2462,
+    "completion_tokens": 379,
+    "schema_valid": true,
+    "checks": {
+     "plan_valid": true,
+     "invokes_skill": true,
+     "lists_reuse": false,
+     "no_new_python": true,
+     "check_on_output": true
+    }
+   }
+  ],
+  "context": [
+   {
+    "case": "8k_evidence_padded",
+    "latency_s": 384.7,
+    "prompt_tokens": 7529,
+    "completion_tokens": 693,
+    "schema_valid": true,
+    "mentions_soy": true
+   },
+   {
+    "case": "16k_evidence_padded",
+    "latency_s": 549.4,
+    "prompt_tokens": 15783,
+    "completion_tokens": 537,
+    "schema_valid": true,
+    "mentions_soy": true
+   }
+  ]
+ },
+ "independent_objective_R1": {
+  "status": "completed",
+  "original_grades": [
+   {
+    "kind": "file_exists",
+    "ok": true
+   },
+   {
+    "kind": "durable_fact_stored",
+    "ok": true
+   }
+  ],
+  "original_result": "2/2 passed (unchanged)",
+  "wall_s": 402.7,
+  "metrics": {
+   "model_calls": 4,
+   "tool_calls": 1,
+   "errors": 0,
+   "replans": 0,
+   "retries": 0,
+   "human_interventions": 0,
+   "active_seconds": 401.5532331150025
+  },
+  "later_review": "The requested one-hour agenda totals 70 minutes. No original grader checked duration. The original result is not altered."
+ }
+}

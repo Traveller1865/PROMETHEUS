@@ -1,0 +1,39 @@
+{
+ "designation": "P-000",
+ "role": "inherited reference foundation (not created by PROMETHEUS); must remain unchanged",
+ "designated_at": "2026-12-09T04:18:15Z",
+ "file": "Qwen3.5-4B-Q4_K_M.gguf",
+ "size_bytes": 3032091584,
+ "sha256": "217002fa8008ef4fc6d548353a3aebef055a96e6ff8e0e2c0953ef8254a89c14",
+ "sha256_verified_against": "Hugging Face LFS metadata for ggml-org/Qwen3.5-4B-GGUF at the pinned revision, and the operator-supplied hash",
+ "source": {
+  "repo": "ggml-org/Qwen3.5-4B-GGUF",
+  "revision": "8d43d974efc48399cb58957ad49c8b26bf5a109c",
+  "url": "https://huggingface.co/ggml-org/Qwen3.5-4B-GGUF/resolve/8d43d974efc48399cb58957ad49c8b26bf5a109c/Qwen3.5-4B-Q4_K_M.gguf",
+  "conversion": "automatic conversion by ggml-org (README: https://github.com/ggml-org/convert)"
+ },
+ "lineage": {
+  "upstream": "Qwen/Qwen3.5-4B",
+  "upstream_revision": "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a",
+  "upstream_revision_evidence": ".src_sha in the GGUF repo (PRIMARY=851bf6e...)",
+  "quantization": "Q4_K_M",
+  "training_data_open": false
+ },
+ "license": {
+  "name": "Apache-2.0",
+  "upstream_license_file": "LICENSE.upstream",
+  "upstream_license_sha256": "bbedc3fda3305820b977265f01b8619d87570a6739de3a5582c3464840f1e57a",
+  "confirmed_by": "operator (independently) and Hugging Face card metadata of both repos"
+ },
+ "runtime": {
+  "engine": "llama.cpp",
+  "release": "b13083",
+  "commit": "866dc60a3b378e4e40460cddd2fd59deb2e79205",
+  "asset": "llama-b13083-bin-macos-x64.tar.gz",
+  "asset_sha256": "06327c7060f187ee591919c2081d2a4840bf589af25f7480bdeb5bf49cf89486",
+  "asset_sha256_verified_against": "GitHub release asset digest"
+ },
+ "configuration": "see docs/results/p000_foundation_assessment_20261209.md; llama-server -m <file> --host 127.0.0.1 --port 8080 -t 4 -c 20480 -np 1 --reasoning-format deepseek --alias P-000",
+ "permissions": "files are read-only (chmod 444); adapters, if ever trained, are separate files",
+ "note": "Copy of the manifest kept beside the weights. Weights, runtime binaries, API key and transcripts are never committed."
+}

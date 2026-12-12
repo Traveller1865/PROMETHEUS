@@ -1,6 +1,7 @@
 """Model-provider abstraction."""
 
 from .base import ModelError, ModelProvider, ModelRequest, ModelResponse, ModelUsage
+from .llamacpp import LlamaCppProvider
 from .mock import MockProvider
 from .ollama import OllamaProvider
 from .supervised import SupervisedProvider
@@ -26,5 +27,5 @@ def make_from_routing(routing: dict) -> ModelProvider:
 
 
 __all__ = ["ROLES", "RoutedProvider", "make_from_routing", "provider_from_spec", "validate_routing",
-           "ModelError", "ModelProvider", "ModelRequest", "ModelResponse", "ModelUsage", "MockProvider",
+           "ModelError", "ModelProvider", "ModelRequest", "ModelResponse", "ModelUsage", "MockProvider", "LlamaCppProvider",
            "OllamaProvider", "SupervisedProvider", "make_provider"]

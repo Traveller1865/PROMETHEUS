@@ -52,15 +52,20 @@ def main() -> int:
     ap.add_argument("--isolation", default="stateless", choices=["stateless", "stateful"])
     ap.add_argument("--out", required=True)
     ap.add_argument("--label", default="")
-    ap.add_argument("--provider", default="supervised", choices=["supervised", "mock"])
+    ap.add_argument("--provider", default="supervised", choices=["supervised", "mock", "llamacpp"])
+    ap.add_argument("--llamacpp-url", default="http://127.0.0.1:8080")
     ap.add_argument("--fresh", action="store_true",
                     help="give every exercise its own empty home (no memory: Condition A); bridge stays shared")
     a = ap.parse_args()
     home = Path(a.home).resolve()
     os.environ["PROMETHEUS_HOME"] = str(home)
-    os.environ["PROMETHEUS_MODEL_ROUTING"] = json.dumps(
-        {"default": {"provider": "supervised", "isolation": a.isolation, "timeout": 1800,
-                     "bridge_dir": str(home / "bridge")}} if a.provider == "supervised" else {"default": {"provider": "mock"}})
+    routing = {"supervised": {"default": {"provider": "supervised", "isolation": a.isolation, "timeout": 1800,
+                                          "bridge_dir": str(home / "bridge")}},
+               "mock": {"default": {"provider": "mock"}},
+               # Added for the P-000 assessment (local llama-server, localhost only); earlier runs are unaffected.
+               "llamacpp": {"default": {"provider": "llamacpp", "model": "P-000", "base_url": a.llamacpp_url,
+                                        "timeout": 1800, "transcript_dir": str(home / "transcripts")}}}[a.provider]
+    os.environ["PROMETHEUS_MODEL_ROUTING"] = json.dumps(routing)
     condition = "no_memory" if a.fresh else "inherited"
     from prometheus.config import Settings
     from prometheus.evaluation.curriculum import GradeContext, grade
