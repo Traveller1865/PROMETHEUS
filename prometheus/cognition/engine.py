@@ -19,7 +19,7 @@ from pydantic import BaseModel, ValidationError
 from ..db import Database, new_id, now
 from ..governance import AuditLog
 from ..models import ModelError, ModelProvider, ModelRequest
-from .compact import constrain_tools, render
+from .compact import constrain_tools, render, require_fields
 from ..schemas import FailureReflection, ImprovementProposal, Lessons, ObjectiveAnalysis, Plan, PlanCritique
 
 T = TypeVar("T", bound=BaseModel)
@@ -61,6 +61,8 @@ class CognitiveEngine:
             system, prompt = render(system, prompts[purpose], context, UNTRUSTED_KEYS)
         else:
             prompt = prompts[purpose] + "\n\n" + render_context(context)
+        if opts.get("required"):
+            json_schema = require_fields(json_schema, opts["required"])
         if opts.get("tool_enum") and tools:
             json_schema = constrain_tools(json_schema, tools)
         req = ModelRequest(purpose=purpose, system=system, prompt=prompt, context=context, json_schema=json_schema,

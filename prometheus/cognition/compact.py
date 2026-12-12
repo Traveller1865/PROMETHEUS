@@ -100,3 +100,14 @@ def constrain_tools(schema: dict, tools: list[str]) -> dict:
     if task and tools:
         task["properties"]["tool"]["enum"] = sorted(tools)
     return schema
+
+
+def require_fields(schema: dict, required: dict[str, list[str]]) -> dict:
+    """Make consequential optional fields mandatory in the schema the model sees, so "none" is stated ([]) instead of
+    silently skipped. {schema title: [fields]}. Pydantic validation is unchanged."""
+    schema = json.loads(json.dumps(schema))
+    for part in [schema, *schema.get("$defs", {}).values()]:
+        want = [f for f in required.get(part.get("title"), []) if f in part.get("properties", {})]
+        if want:
+            part["required"] = [f for f in part["properties"] if f in {*part.get("required", []), *want}]
+    return schema

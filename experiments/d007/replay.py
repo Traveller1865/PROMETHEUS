@@ -19,7 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "experiments/p000")]
 import assess as A  # noqa: E402
-from prometheus.cognition.compact import constrain_tools, render  # noqa: E402
+from prometheus.cognition.compact import constrain_tools, render, require_fields  # noqa: E402
 from prometheus.cognition.engine import UNTRUSTED_KEYS  # noqa: E402
 from prometheus.models import ModelError, ModelRequest  # noqa: E402
 from prometheus.models.llamacpp import LlamaCppProvider  # noqa: E402
@@ -63,7 +63,7 @@ def main() -> None:
             if arm == "compact":
                 system, prompt = render(wf["prompts"]["system"], wf["prompts"][purpose], ctx, UNTRUSTED_KEYS)
                 names = [t["tool"] for t in ctx.get("capabilities", {}).get("available_tools", [])]
-                schema = constrain_tools(schema, names)
+                schema = constrain_tools(require_fields(schema, wf["request"].get("required", {})), names)
                 cap = wf["request"]["max_tokens"][purpose]
             row["evidence_retained"] = evidence_retained(ctx, prompt)
             row["prompt_chars"] = len(system) + len(prompt)

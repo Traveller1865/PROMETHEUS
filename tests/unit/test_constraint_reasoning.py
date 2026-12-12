@@ -89,6 +89,14 @@ def test_tool_enum_limits_the_schema():
     assert "enum" not in Plan.model_json_schema()["$defs"]["PlannedTask"]["properties"]["tool"]
 
 
+def test_consequential_fields_are_mandatory_in_the_request_schema():
+    """Regression: P-000 skipped the optional durable_facts field and lost an operator statement."""
+    req = json.loads((ROOT / "prometheus/workflows/local.json").read_text())["request"]["required"]
+    s = compact.require_fields(ObjectiveAnalysis.model_json_schema(), req)
+    assert {"durable_facts", "knowledge_conflicts", "intent", "summary"} <= set(s["required"])
+    assert "verbatim_quote" in s["$defs"]["KnowledgeConflict"]["required"]
+
+
 class Scripted(ModelProvider):
     """Returns prepared plans in order; every other purpose gets a minimal valid answer."""
     name = model = "scripted"

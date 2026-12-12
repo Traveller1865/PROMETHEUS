@@ -17,6 +17,33 @@
       "reflect_failure": 2048,
       "lessons": 768,
       "propose_improvement": 2048
+    },
+    "required": {
+      "ObjectiveAnalysis": [
+        "desired_outcome",
+        "requirements",
+        "constraints",
+        "missing_information",
+        "required_capabilities",
+        "capability_gaps",
+        "durable_facts",
+        "knowledge_conflicts",
+        "feasible"
+      ],
+      "KnowledgeConflict": [
+        "verbatim_quote"
+      ],
+      "Plan": [
+        "success_checks",
+        "reuses_skills"
+      ],
+      "PlannedTask": [
+        "args",
+        "depends_on"
+      ],
+      "SuccessCheck": [
+        "params"
+      ]
     }
   },
   "prompts": {

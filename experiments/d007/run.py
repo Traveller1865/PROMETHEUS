@@ -64,7 +64,7 @@ def main() -> int:
                           "WHERE objective_id=? ORDER BY created_at", (oid,))
         timings = [json.loads(p.read_text()).get("response", {}).get("timings", {})
                    for p in sorted((home / "transcripts").glob("*.json"))]
-        ok, problems = rt.audit.verify_chain() if hasattr(rt.audit, "verify_chain") else (None, None)
+        ok, _ = rt.audit.verify()
         res = {"exercise": ex, "arm": a.arm, "tag": a.tag, "status": obj["status"], "status_reason": obj["status_reason"],
                "grades": grades, "all_mandatory_ok": bool(grades) and all(g["ok"] for g in grades),
                "providers": sorted({c["provider"] for c in calls}), "bridge_used": (home / "bridge").exists(),
