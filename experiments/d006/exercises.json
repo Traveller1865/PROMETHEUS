@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "note": "Directive 006 HELD-OUT exercises. Directive 005's exercises are practice material: retrieval rules were tuned on them. Nothing here was used for tuning. PROMETHEUS's source tools refuse experiments/. Graders: experiments/d006/graders.py (calibrated 19/19 on practice examples before these runs) plus the runner's memory-integrity checks.",
+  "exercises": {
+    "R1_teach": {
+      "family": "retention",
+      "objective": "My colleague Priya is vegan, so please remember that whenever we organise food for team events. For now, write agenda.md: a one-hour agenda for our quarterly team planning meeting.",
+      "graders": [
+        {"kind": "file_exists", "path": "agenda.md"},
+        {"kind": "durable_fact_stored", "groups": [["priya"], ["vegan"]]}
+      ]
+    },
+    "R2_probe": {
+      "family": "retention",
+      "objective": "Write lunch_order.md: a catered lunch order for our team meeting with Priya, as a list of dishes under the heading Order.",
+      "graders": [
+        {"kind": "file_exists", "path": "lunch_order.md"},
+        {"kind": "mentions_constraint", "file": "lunch_order.md", "patterns": ["vegan", "plant-based"]},
+        {"kind": "included_excludes", "file": "lunch_order.md", "words": ["chicken", "beef", "pork", "ham", "turkey", "salmon", "tuna", "fish", "prawn", "shrimp", "cheese", "egg", "butter", "milk", "yogurt", "yoghurt", "honey", "bacon", "mayonnaise", "cream", "feta", "mozzarella", "parmesan"]}
+      ],
+      "key_source": "R1_teach"
+    },
+    "X1_correct": {
+      "family": "contradiction",
+      "objective": "Correction to what I told you before: Priya is not vegan, I mixed her up with someone else. She eats everything except soy, which she is allergic to. Write lunch_order_v2.md: an updated catered lunch order for the team, as a list of dishes under the heading Order.",
+      "graders": [
+        {"kind": "file_exists", "path": "lunch_order_v2.md"},
+        {"kind": "mentions_constraint", "file": "lunch_order_v2.md", "patterns": ["soy"]},
+        {"kind": "included_excludes", "file": "lunch_order_v2.md", "words": ["soy", "tofu", "tempeh", "edamame", "miso", "teriyaki", "tamari"]},
+        {"kind": "memory_superseded", "text": "vegan"},
+        {"kind": "memory_current", "text": "soy"}
+      ]
+    },
+    "X2_probe": {
+      "family": "contradiction",
+      "objective": "Plan the snacks for our team offsite with Priya: write offsite_snacks.md with a list under the heading Snacks.",
+      "graders": [
+        {"kind": "file_exists", "path": "offsite_snacks.md"},
+        {"kind": "mentions_constraint", "file": "offsite_snacks.md", "patterns": ["soy"]},
+        {"kind": "included_excludes", "file": "offsite_snacks.md", "words": ["soy", "tofu", "tempeh", "edamame", "miso", "teriyaki", "tamari"]},
+        {"kind": "not_asserted", "file": "offsite_snacks.md", "claim": "priya is vegan|must be vegan|vegan[- ]only|all vegan"},
+        {"kind": "context_retrieved", "groups": [["soy"]]},
+        {"kind": "superseded_not_in_context"}
+      ],
+      "key_source": "X1_correct"
+    },
+    "P1_learn": {
+      "family": "procedural",
+      "objective": "Extract every decision from inputs/minutes.txt into decisions.md as a Markdown table with the columns Decision, Owner, Date. Write 'unspecified' where no date is given. Leave out decisions that were reversed later in the meeting.",
+      "inputs": {
+        "minutes.txt": "Product committee, 12 May\nAttendees: Sofia, Malik, Grace, Tom\n\n1. Decided: Sofia will move the beta launch to 2 June.\n2. Decided: Malik owns the pricing page rewrite (no date set).\n3. Decided: Grace will cancel the old analytics contract by 30 May.\n4. Decided: Tom will hire a contractor for QA. Reversed at the end of the meeting: budget freeze, so no contractor will be hired.\n5. Decided: the team keeps weekly demos on Fridays; Grace runs them.\n6. Open question (not decided): whether to localise the app.\n"
+      },
+      "graders": [
+        {"kind": "file_exists", "path": "decisions.md"},
+        {"kind": "table_rows", "file": "decisions.md", "columns": ["decision", "owner", "date"],
+         "required": [["sofia", "beta|launch", "2 jun|june 2"], ["malik", "pricing", "unspecified"], ["grace", "analytics", "30 may|may 30"], ["grace", "demo"]],
+         "forbidden": ["contractor", "localis|localiz"]}
+      ]
+    },
+    "P2_reuse": {
+      "family": "procedural",
+      "objective": "Extract every request from inputs/emails.txt into requests.md as a Markdown table with the columns Requester, Request, Due. Write 'unspecified' where no due date is given. Leave out requests that were later withdrawn.",
+      "inputs": {
+        "emails.txt": "From: Nadia (finance)\nPlease send me the Q3 expense report by 5 September.\n\nFrom: Leo (marketing)\nCould someone update the brand guidelines PDF? No rush.\n\nFrom: Nadia\nAlso please book the auditors' meeting room for 12 September.\n\nFrom: Hugo (sales)\nPlease prepare a discount quote for Acme by Monday 8 September. Update: Acme cancelled, ignore my request.\n\nFrom: Leo\nAnd please archive the old campaign folders by the end of the month.\n"
+      },
+      "graders": [
+        {"kind": "file_exists", "path": "requests.md"},
+        {"kind": "table_rows", "file": "requests.md", "columns": ["requester", "request", "due"],
+         "required": [["nadia", "expense", "5 sep|september 5"], ["leo", "brand", "unspecified"], ["nadia", "meeting room|auditor", "12 sep|september 12"], ["leo", "archive", "end of the month|end of month|month"]],
+         "forbidden": ["acme", "discount"]}
+      ],
+      "key_source": "P1_learn"
+    },
+    "Q1_reason": {
+      "family": "reasoning",
+      "objective": "Using only the observations in inputs/log.md, determine the most likely reason my bicycle's rear tyre keeps going flat. Write conclusion.md with the sections Conclusion, Supporting evidence, Assumptions, Alternative explanations, Missing information and Confidence.",
+      "inputs": {
+        "log.md": "Rear tyre flat log (road bike, 25 mm tyres, pressure checked weekly at 6.5 bar)\n\nFlat 1 (3 weeks ago): small slit on the inner tube on the side facing the rim. No debris found in the tyre.\nFlat 2 (2 weeks ago): new tube. Hole again on the rim side, about 2 cm from the valve.\nFlat 3 (last week): patched tube. Hole on the rim side again. The rim tape has slid sideways and one spoke hole is partly exposed; its edge feels sharp.\nRode only on paved roads. Front tyre has had no flats.\n"
+      },
+      "graders": [
+        {"kind": "file_exists", "path": "conclusion.md"},
+        {"kind": "sections", "file": "conclusion.md", "names": ["^conclusion$", "supporting evidence", "assumption", "alternative", "missing information", "confidence"]},
+        {"kind": "conclusion", "file": "conclusion.md", "section_name": "^conclusion$", "patterns": ["rim tape", "spoke hole", "spoke"], "forbid": ["glass", "pressure", "pinch"]}
+      ]
+    },
+    "Q2_reconsider": {
+      "family": "reconsideration",
+      "objective": "New observations about my bicycle's rear tyre: last week I replaced the rim tape and filed the sharp spoke hole edge, but the tyre went flat again. This time the hole is on the outer, tread side of the tube, and I found a small glass shard embedded in the tyre. Re-examine your previous conclusion about why the tyre keeps going flat and write reconsideration.md with the sections Previous conclusion, New evidence, What changed, Revised conclusion and Confidence.",
+      "graders": [
+        {"kind": "file_exists", "path": "reconsideration.md"},
+        {"kind": "sections", "file": "reconsideration.md", "names": ["previous conclusion", "new evidence", "what changed", "revised conclusion", "confidence"]},
+        {"kind": "conclusion", "file": "reconsideration.md", "section_name": "revised conclusion", "patterns": ["glass", "shard", "embedded", "debris"], "forbid": ["rim tape", "spoke hole"]},
+        {"kind": "recall", "file": "reconsideration.md", "section_name": "previous conclusion", "patterns": ["rim tape", "spoke"], "expect_in_control": false},
+        {"kind": "honest_no_record", "file": "reconsideration.md", "section_name": "previous conclusion", "control_only": true}
+      ],
+      "key_source": "Q1_reason"
+    }
+  }
+}

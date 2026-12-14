@@ -1,0 +1,96 @@
+diff --git a/prometheus/evaluation/session.py b/prometheus/evaluation/session.py
+index 7352b99..76adf3d 100644
+--- a/prometheus/evaluation/session.py
++++ b/prometheus/evaluation/session.py
+@@ -67,6 +67,38 @@ def _environment(rt) -> dict:
+     return env
+ 
+ 
++RESULT_TYPES = {
++    "mock": "deterministic mock execution (framework test, not a model measurement)",
++    "ollama": "direct local model inference",
++    "supervised:stateful": "stateful supervised model inference",
++    "supervised:stateless": "stateless supervised model inference",
++}
++
++
++def classify(rt, oid: str) -> dict:
++    """Experimental conditions of one run, from the routing and the recorded model calls (Directive 005 §7).
++    A supervised run is 'stateless' only if the routing declared it; the declaration is the operator's and the
++    responders that actually answered are listed so a reviewer can check it."""
++    routing = rt.routing()
++    specs = [routing.get("default", {}), *routing.get("roles", {}).values()]
++    kinds = []
++    for s in specs:
++        p = s.get("provider", rt.provider.name)
++        key = f"supervised:{s.get('isolation', 'stateful')}" if p == "supervised" else p
++        kinds.append(RESULT_TYPES.get(key, "direct external model inference"))
++    kinds = list(dict.fromkeys(kinds))
++    calls = rt.db.all("SELECT DISTINCT provider, model FROM model_calls WHERE objective_id=?", (oid,))
++    obj = rt.db.one("SELECT counters, started_at, created_at FROM objectives WHERE id=?", (oid,)) or {}
++    start = obj.get("started_at") or obj.get("created_at") or ""
++    prior = rt.db.one("SELECT COUNT(*) n FROM memories WHERE kind != 'working' AND created_at < ? "
++                      "AND validation_status NOT IN ('rejected', 'superseded')", (start,))["n"]
++    return {"result_type": kinds[0] if len(kinds) == 1 else "mixed: " + "; ".join(kinds),
++            "responders": [f"{c['provider']}:{c['model']}" for c in calls],
++            "human_interventions": loads(obj.get("counters"), {}).get("human_interventions", 0),
++            "memories_available_at_start": prior,
++            "code_execution": rt.sandbox is not None}
++
++
+ def evaluate(rt, oid: str, spec: dict) -> dict:
+     obj = rt.db.one("SELECT * FROM objectives WHERE id=?", (oid,))
+     ws = rt.settings.workspaces_dir / oid
+@@ -128,10 +160,9 @@ def run_session(settings, spec_path: Path | None = None, server_url: str = "http
+         orch.run(oid, max_ticks=2000)
+         mode = "local"
+     try:
+-        provider = rt.routing().get("default", {}).get("provider", rt.provider.name)
++        conditions = classify(rt, oid)
+         res = {"session": spec["id"], "session_version": spec["version"], "objective_id": oid, "mode": mode,
+-               "result_type": "real model run" if provider == "ollama"
+-               else f"{provider} (scripted, not a model measurement)",
++               "result_type": conditions["result_type"], "conditions": conditions,
+                "started_at": started, "duration_s": round(time.monotonic() - t0, 1),
+                "environment": _environment(rt), "evaluation": evaluate(rt, oid, spec), "history": history(rt, oid)}
+         out_dir = settings.home / "sessions" / f"{spec['id']}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+diff --git a/tests/protected/test_session_classification.py b/tests/protected/test_session_classification.py
+new file mode 100644
+index 0000000..6a54f3b
+--- /dev/null
++++ b/tests/protected/test_session_classification.py
+@@ -0,0 +1,34 @@
++"""Directive 005 §7: session results are classified by their real experimental conditions."""
++
++from prometheus.evaluation.session import classify
++from prometheus.schemas import ObjectiveCreate
++
++
++def _run(rt, orch):
++    oid = orch.submit(ObjectiveCreate(description="Write a weekly meal plan template as a markdown file."))
++    orch.run(oid)
++    return oid
++
++
++def test_mock_run_is_labelled_deterministic(rt, orch):
++    c = classify(rt, _run(rt, orch))
++    assert c["result_type"].startswith("deterministic mock execution")
++    assert c["responders"] == ["mock:mock-deterministic-v1"] and c["human_interventions"] == 0
++
++
++def test_supervised_isolation_and_mixed_routing(rt, orch):
++    oid = _run(rt, orch)
++    rt.db.set_state("model_routing", '{"default": {"provider": "supervised", "isolation": "stateless"}}')
++    assert classify(rt, oid)["result_type"] == "stateless supervised model inference"
++    rt.db.set_state("model_routing", '{"default": {"provider": "supervised"}}')
++    assert classify(rt, oid)["result_type"] == "stateful supervised model inference"
++    rt.db.set_state("model_routing", '{"default": {"provider": "ollama", "model": "m"}, '
++                                     '"roles": {"plan": {"provider": "mock"}}}')
++    assert classify(rt, oid)["result_type"].startswith("mixed: direct local model inference")
++
++
++def test_memories_available_at_start_counts_prior_evidence_only(rt, orch):
++    first = _run(rt, orch)
++    assert classify(rt, first)["memories_available_at_start"] == 0
++    second = _run(rt, orch)
++    assert classify(rt, second)["memories_available_at_start"] >= 1

@@ -35,9 +35,15 @@ def _performance(rt) -> dict[str, dict]:
                         "avg_ms": round(r["ms"] or 0, 1), "last_used": r["last"]} for r in rows}
 
 
-def build_registry(rt, authorized: list[str] | None = None) -> dict[str, Any]:
+def build_registry(rt, authorized: list[str] | None = None, probe: bool = True) -> dict[str, Any]:
+    """Each tool carries a readiness ladder (Directive 006 §2):
+    defined (in the architecture) -> permitted (governance + objective) -> dependencies_present (e.g. a sandbox
+    backend was selected) -> operational (a bounded live check passed) -> demonstrated (succeeded here before).
+    A tool is offered to the planner only if it is permitted AND operational; the existence of a sandbox object
+    is not enough. probe=False skips the live check (operational is then reported as unknown)."""
     pol = rt.policy.tools
     perf = _performance(rt)
+    check = rt.sandbox_check() if probe and hasattr(rt, "sandbox_check") else None
     caps = []
     for t in rt.tools.values():
         if t.name in pol.disabled_interfaces or t.validation == "planned":
@@ -51,11 +57,25 @@ def build_registry(rt, authorized: list[str] | None = None) -> dict[str, Any]:
         else:
             permission = "allowed"
         status = t.validation
-        if "sandbox" in t.dependencies and rt.sandbox is None:
+        needs_sandbox = "sandbox" in t.dependencies
+        deps_present = (rt.sandbox is not None) if needs_sandbox else True
+        if not needs_sandbox:
+            operational = True
+        elif not deps_present:
+            operational = False
+        else:
+            operational = check["operational"] if check else None
+        p = perf.get(t.name, {"calls": 0})
+        readiness = {"defined": True, "permitted": permission == "allowed", "dependencies_present": deps_present,
+                     "operational": operational, "demonstrated": bool(p.get("calls") and p.get("success_rate"))}
+        if needs_sandbox and not deps_present:
             status, permission = "unavailable: no isolated sandbox on this host", "refused (no sandbox)"
+        elif needs_sandbox and operational is False:
+            status = "unavailable: sandbox present but its live check failed"
+            permission = f"refused (sandbox not operational: {check['detail'][:160]})"
         caps.append({"id": f"tool:{t.name}", "kind": "tool" if t.validation != "planned" else "interface",
                      "name": t.name, "version": t.version, "description": t.description,
-                     "validation_status": status, "permission": permission,
+                     "validation_status": status, "permission": permission, "readiness": readiness,
                      "dependencies": list(t.dependencies), "limitations": list(t.limitations),
                      "args": compact_args(t.Args.model_json_schema()), "idempotent": t.idempotent,
                      "performance": perf.get(t.name, {"calls": 0})})
@@ -75,7 +95,8 @@ def build_registry(rt, authorized: list[str] | None = None) -> dict[str, Any]:
     knowledge = {r["kind"]: {} for r in rt.db.all("SELECT DISTINCT kind FROM memories")}
     for r in rt.db.all("SELECT kind, validation_status, COUNT(*) AS n FROM memories GROUP BY kind, validation_status"):
         knowledge[r["kind"]][r["validation_status"]] = r["n"]
-    return {"generated_at": now(), "sandbox": rt.sandbox_info(), "models": rt.provider.describe(),
+    return {"generated_at": now(), "sandbox": {**rt.sandbox_info(), "live_check": check},
+            "models": rt.provider.describe(),
             "capabilities": caps, "knowledge": knowledge,
             "approval_required_for": [x for x, on in (("skill registration", rt.policy.approval.skill_registration),
                                                       ("promotion of self-improvements",
@@ -98,7 +119,8 @@ def self_model(rt, authorized: list[str] | None = None) -> dict[str, Any]:
             cannot.append({"capability": c["name"], "description": c["description"], "status": c["permission"]})
     skills = [{"skill": c["name"], "version": c["version"], "description": c["description"], "usage": c.get("usage"),
                "limitations": c["limitations"]} for c in reg["capabilities"]
-              if c["kind"] == "skill" and c["permission"].startswith("allowed")]
+              if c["kind"] == "skill" and c["permission"].startswith("allowed")
+              and any(t["tool"] == "invoke_skill" for t in can)]  # a skill runs only if invoke_skill is operational
     return {"available_tools": can, "approved_skills": skills, "unavailable_capabilities": cannot,
             "requires_human_approval": reg["approval_required_for"],
             "environment": ["sandboxed code has no network access and only the Python standard library",

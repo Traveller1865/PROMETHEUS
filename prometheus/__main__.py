@@ -11,6 +11,7 @@
   python -m prometheus ollama-check [--routing r.json] # verify the Ollama server and models
   python -m prometheus setup [--model M] [--ollama-url U] [--no-prompt]  # guided local activation
   python -m prometheus first-session [--wait]        # Directive 003A developmental session
+  python -m prometheus bridge pending | show ID | answer ID FILE --responder NAME   # supervised relay
 """
 
 from __future__ import annotations
@@ -50,11 +51,19 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("hardware")
     cp = sub.add_parser("capabilities")
     cp.add_argument("--markdown", action="store_true")
+    mc = sub.add_parser("memory")
+    mc.add_argument("action", choices=["consolidate"])
     fs = sub.add_parser("first-session")
     fs.add_argument("--server", default="http://127.0.0.1:8765", help="Mission Control URL, if running")
     fs.add_argument("--spec", default=None)
     oc = sub.add_parser("ollama-check")
     oc.add_argument("--routing", default=None)
+    br = sub.add_parser("bridge", help="answer requests from the supervised relay provider")
+    br.add_argument("action", choices=["pending", "show", "answer"])
+    br.add_argument("id", nargs="?")
+    br.add_argument("file", nargs="?", help="JSON response file ('-' for stdin)")
+    br.add_argument("--responder", default=None, help="who produced the answer (recorded as the model)")
+    br.add_argument("--dir", default=None)
     a = ap.parse_args(argv)
     settings = Settings()
 
@@ -126,6 +135,11 @@ def main(argv: list[str] | None = None) -> int:
         info = assess()
         print(json.dumps({"hardware": info, "recommendation": recommend(info)}, indent=2))
         return 0
+    if a.cmd == "memory":
+        from .memory.consolidate import consolidate
+        from .runtime import build_runtime
+        print(json.dumps(consolidate(build_runtime(Settings()).memory), indent=1))
+        return 0
     if a.cmd == "capabilities":
         from .capabilities import build_registry, to_markdown
         from .runtime import build_runtime
@@ -170,6 +184,29 @@ def main(argv: list[str] | None = None) -> int:
         rep = run_setup(settings, ask=None if a.no_prompt else console_ask, model_override=a.model,
                         ollama_url=a.ollama_url)
         return 0 if rep["ready"] or a.no_prompt else 2
+    if a.cmd == "bridge":
+        from pathlib import Path
+
+        from .models import supervised
+        bridge = Path(a.dir) if a.dir else settings.home / "bridge"
+        if a.action == "pending":
+            print(json.dumps(supervised.pending(bridge), indent=1))
+            return 0
+        if not a.id:
+            print("an id is required")
+            return 2
+        if a.action == "show":
+            r = supervised.show(bridge, a.id)
+            print(f"== purpose: {r['purpose']}\n== system:\n{r['system']}\n== prompt:\n{r['prompt']}\n"
+                  f"== json_schema:\n{json.dumps(r['json_schema'])}")
+            return 0
+        if not a.file or not a.responder:
+            print("answer needs FILE and --responder")
+            return 2
+        content = sys.stdin.read() if a.file == "-" else Path(a.file).read_text()
+        supervised.answer(bridge, a.id, content, a.responder)
+        print(f"answered {a.id}")
+        return 0
     if a.cmd == "token":
         from .api.app import load_or_create_token
         settings.ensure_dirs()

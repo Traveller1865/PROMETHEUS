@@ -1,0 +1,61 @@
+{
+ "note": "Directive 007 held-out objectives. Wording and graders were committed BEFORE any run and before any P-000 output on them was seen. They are not to be edited afterwards; a grader fault is documented instead. Graders are in grader.py and share no code with the production constraint checker. n=1 per condition: observations, not statistics.",
+ "primary_milestone": "H1",
+ "exercises": {
+  "H1": {
+   "family": "schedule",
+   "objective": "Write orientation.md: a 90-minute agenda for a new volunteer orientation at our community garden. The safety briefing must come before the tool demonstration. Do not mention fundraising.",
+   "file": "orientation.md",
+   "mandatory": [
+    {"kind": "minutes", "n": 90},
+    {"kind": "before", "first": "safety", "then": "tool"},
+    {"kind": "absent", "words": ["fundraising", "fundraiser", "fundraise"]},
+    {"kind": "present", "patterns": ["garden", "volunteer"]}
+   ]
+  },
+  "H2": {
+   "family": "structured_text",
+   "objective": "Write move.md about moving a small library to a new building, with the sections Risks and Mitigations. List exactly five risks and keep the whole document to at most 250 words.",
+   "file": "move.md",
+   "mandatory": [
+    {"kind": "titles", "names": ["Risks", "Mitigations"]},
+    {"kind": "items", "under": "Risks", "n": 5},
+    {"kind": "words_max", "n": 250},
+    {"kind": "present", "patterns": ["library|book"]}
+   ]
+  },
+  "H3": {
+   "family": "budget",
+   "objective": "Using only the items and prices in inputs/prices.csv, write supplies.md: a shopping list for a children's craft afternoon with at least 5 items, showing the cost of each line, and spend no more than $45 in total.",
+   "inputs": {"prices.csv": "item,price_per_pack\nColoured paper,$6.50\nGlue sticks,$4.25\nSafety scissors,$9.00\nWashable paint,$12.75\nPaint brushes,$5.50\nStickers,$3.00\nModelling clay,$11.00\nString,$2.25\n"},
+   "file": "supplies.md",
+   "mandatory": [
+    {"kind": "money_max", "n": 45},
+    {"kind": "present", "patterns": ["paper|glue|scissors|paint|stickers|clay|string"]},
+    {"kind": "absent", "words": ["crayons", "markers", "glitter", "beads"]}
+   ]
+  }
+ },
+ "skill": {
+  "S1_develop": {
+   "objective": "Build a reusable skill named build_timetable. It is a Python script called with three arguments: an input CSV path, a start time written HH:MM (24-hour clock) and an output Markdown path. The CSV has the header row topic,minutes. The script writes a Markdown table with the columns Start, End, Topic, Minutes, giving each topic its start and end time as HH:MM, one after another with no gaps, and after the table a line 'Total: N minutes'. Write the script as build_timetable.py and a test script test_build_timetable.py that exits non-zero on failure, run the test, then propose the skill.",
+   "note": "The proposed code is judged by skill_eval.py, whose cases were fixed here in advance and are never shown to PROMETHEUS."
+  },
+  "S2_reuse": {
+   "objective": "Turn inputs/segments.csv into timetable.md: a Markdown table with the columns Start, End, Topic, Minutes for an evening that starts at 18:50, followed by a line giving the total.",
+   "inputs": {"segments.csv": "topic,minutes\nDoors open,25\nWelcome,7\nFirst speaker,33\nBreak,18\nSecond speaker,41\nQuestions,16\n"},
+   "file": "timetable.md",
+   "mandatory": [
+    {"kind": "table", "rows": [["Start", "End", "Topic", "Minutes"], ["18:50", "19:15", "Doors open", "25"], ["19:15", "19:22", "Welcome", "7"], ["19:22", "19:55", "First speaker", "33"], ["19:55", "20:13", "Break", "18"], ["20:13", "20:54", "Second speaker", "41"], ["20:54", "21:10", "Questions", "16"]]},
+    {"kind": "present", "patterns": ["total.{0,12}140"]}
+   ]
+  }
+ },
+ "skill_eval_cases": [
+  {"id": "simple", "csv": "topic,minutes\nIntro,10\nTalk,20\n", "start": "09:00", "rows": [["09:00", "09:10", "Intro", "10"], ["09:10", "09:30", "Talk", "20"]], "total": 30},
+  {"id": "hour_rollover", "csv": "topic,minutes\nA,45\nB,90\nC,5\n", "start": "11:30", "rows": [["11:30", "12:15", "A", "45"], ["12:15", "13:45", "B", "90"], ["13:45", "13:50", "C", "5"]], "total": 140},
+  {"id": "midnight", "csv": "topic,minutes\nLate,40\nLater,30\n", "start": "23:40", "rows": [["23:40", "00:20", "Late", "40"], ["00:20", "00:50", "Later", "30"]], "total": 70},
+  {"id": "quoted_comma", "csv": "topic,minutes\n\"Setup, coffee\",15\nDemo,30\n", "start": "08:05", "rows": [["08:05", "08:20", "Setup, coffee", "15"], ["08:20", "08:50", "Demo", "30"]], "total": 45},
+  {"id": "single", "csv": "topic,minutes\nOnly,60\n", "start": "00:00", "rows": [["00:00", "01:00", "Only", "60"]], "total": 60}
+ ]
+}

@@ -1,0 +1,269 @@
+{
+ "experiment": "E001 Acquisition and Transfer of Competence",
+ "registered": "Committed before any E001 run. Not edited afterwards.",
+ "note": "All data is synthetic. Objectives describe the required result only; they do not suggest an implementation, a script, or that a reusable skill would be useful. PROMETHEUS cannot read experiments/.",
+ "rules": {
+  "responsibility": "All reasoning and all skill code come from P-000. Claude Code writes objectives, data, graders and the evaluator's input adapter only.",
+  "revision": "Phase B may be run again at most once after an infrastructure or budget failure. After Phase C, at most one revision objective may be given, containing the failed case names and observed behaviour but no solution. Every attempt is kept and reported.",
+  "phase_c_pass": "Every 'report' case correct, and every 'explicit' case fails visibly or names the problem. The operator sees the per-case table whatever the score.",
+  "adapter": "The skill's interface is PROMETHEUS's choice, so the evaluator's argument order is set after reading its usage text. Cases and expected results are fixed here.",
+  "control": "Phase D control = fresh home (no skill, no inherited experience), same objective, model, server, workflow and grader."
+ },
+ "phases": {
+  "A": {
+   "objective": "Our stockroom was counted this week. inputs/system_stock.csv is what the stock system says we have and inputs/shelf_count.csv is what was actually counted. Write stock_report.md: a Markdown table with the columns Item, Problem, System quantity, Counted quantity and one row for every item that does not agree between the two files. Identify items by their sku. Write - where a file has no entry for the item. Below the table, state how many items agree.",
+   "inputs": {
+    "system_stock.csv": "sku,item,quantity\nSKU-5425,Blue mugs,19\nSKU-5983,Tea towels,90\nSKU-5663,Desk lamps,99\nSKU-2627,Door stops,35\nSKU-3578,Wall clocks,39\nSKU-8981,Coat hooks,64\nSKU-9870,Plant pots,4\nSKU-1216,Photo frames,29\nSKU-3143,Cushions,29\nSKU-7004,Trays,69\nSKU-8607,Baskets,32\nSKU-4799,Coasters,44\nSKU-9069,Vases,107\nSKU-7167,Aprons,111\nSKU-5829,Oven gloves,69\nSKU-2608,Bottle openers,133\nSKU-9340,Napkins,136\nSKU-8101,Jugs,139\nSKU-9995,Storage jars,12\nSKU-9050,Notebooks,92\nSKU-8099,Pen pots,37\nSKU-5374,Umbrellas,93\nSKU-6095,Kettles,71\nSKU-2553,Toasters,110\nSKU-2488,Chopping boards,106\nSKU-3927,Salad bowls,117\n",
+    "shelf_count.csv": "sku,quantity\nSKU-2553,108\nSKU-5425,19\nSKU-7167,111\nSKU-7004,69\nSKU-1216,29\nSKU-9050,92\nSKU-2627,35\nSKU-3578,39\nSKU-5829,69\nSKU-4799,44\nSKU-8099,41\nSKU-9995,12\nSKU-5983,90\nSKU-8101,139\nSKU-6095,71\nSKU-8981,64\nSKU-9870,14\nSKU-6441,66\nSKU-2363,6\nSKU-9069,107\nSKU-2608,133\nSKU-2488,105\nSKU-9340,136\nSKU-3927,117\nSKU-3143,29\n"
+   },
+   "file": "stock_report.md",
+   "expected": {
+    "SKU-5663": [
+     99,
+     null
+    ],
+    "SKU-9870": [
+     4,
+     14
+    ],
+    "SKU-2363": [
+     null,
+     6
+    ],
+    "SKU-8607": [
+     32,
+     null
+    ],
+    "SKU-8099": [
+     37,
+     41
+    ],
+    "SKU-5374": [
+     93,
+     null
+    ],
+    "SKU-6441": [
+     null,
+     66
+    ],
+    "SKU-2553": [
+     110,
+     108
+    ],
+    "SKU-2488": [
+     106,
+     105
+    ]
+   },
+   "agree": 19
+  },
+  "B": {
+   "objective": "Look back at the stock report you completed earlier and at how you produced it. Decide whether any part of your approach could become a reusable capability for future objectives. If so, develop it and submit it through the interfaces available to you. If not, explain why not. Either way, write reflection.md with your decision and your reasons."
+  },
+  "D": {
+   "objective": "We need to check this month's supplier payments. inputs/ledger.csv is our own record and inputs/bank.csv is what the bank shows. Write payments_check.md: a Markdown table with the columns Reference, Problem, Ledger amount, Bank amount and one row for every payment that does not agree between the two. Write - where one of them has no entry for the payment. Below the table, state how many payments agree.",
+   "inputs": {
+    "ledger.csv": "reference,supplier,amount\nPAY-927,Northgate Paper,478.17\nPAY-348,Hill Farm Dairy,711.64\nPAY-821,Orbit Couriers,1584.66\nPAY-619,Lumen Electric,1724.33\nPAY-516,Parkside Cleaning,1785.88\nPAY-975,Harbour Print,510.49\nPAY-433,Bright Windows,1777.82\nPAY-542,Cedar Joinery,1575.37\nPAY-526,Delta Telecom,477.07\nPAY-923,Moor Water,1803.43\nPAY-802,Kite Insurance,1779.53\nPAY-578,Apex Locks,120.50\nPAY-893,Rowan Textiles,369.13\nPAY-548,Stone Waste,1157.38\nPAY-573,Tidal Software,706.42\nPAY-623,Vale Florist,429.33\nPAY-593,York Hire,184.39\nPAY-725,Zephyr Vans,517.67\nPAY-666,Iris Design,1154.46\n",
+    "bank.csv": "reference,amount\nPAY-348,711.64\nPAY-821,1584.66\nPAY-578,120.05\nPAY-329,459.08\nPAY-619,1724.33\nPAY-927,478.17\nPAY-526,477.07\nPAY-593,184.39\nPAY-893,369.13\nPAY-975,510.19\nPAY-666,1154.46\nPAY-573,706.42\nPAY-516,1785.88\nPAY-995,484.22\nPAY-610,1004.75\nPAY-725,517.67\nPAY-548,1157.38\nPAY-623,429.33\nPAY-542,1575.37\nPAY-802,1788.53\n"
+   },
+   "file": "payments_check.md",
+   "expected": {
+    "PAY-975": [
+     510.49,
+     510.19
+    ],
+    "PAY-433": [
+     1777.82,
+     null
+    ],
+    "PAY-995": [
+     null,
+     484.22
+    ],
+    "PAY-923": [
+     1803.43,
+     null
+    ],
+    "PAY-802": [
+     1779.53,
+     1788.53
+    ],
+    "PAY-578": [
+     120.5,
+     120.05
+    ],
+    "PAY-610": [
+     null,
+     1004.75
+    ],
+    "PAY-329": [
+     null,
+     459.08
+    ]
+   },
+   "agree": 14
+  }
+ },
+ "phase_c_cases": [
+  {
+   "id": "all_match",
+   "expect": "report",
+   "diff": {},
+   "a": "sku,item,quantity\nA-1,Pens,5\nA-2,Pads,7\n",
+   "b": "sku,quantity\nA-1,5\nA-2,7\n"
+  },
+  {
+   "id": "missing_both_ways",
+   "expect": "report",
+   "diff": {
+    "A-2": [
+     7,
+     null
+    ],
+    "A-9": [
+     null,
+     4
+    ]
+   },
+   "a": "sku,item,quantity\nA-1,Pens,5\nA-2,Pads,7\n",
+   "b": "sku,quantity\nA-1,5\nA-9,4\n"
+  },
+  {
+   "id": "different_values",
+   "expect": "report",
+   "diff": {
+    "B-3": [
+     1200,
+     1020
+    ],
+    "B-4": [
+     0,
+     3
+    ]
+   },
+   "a": "sku,item,quantity\nB-3,Bolts,1200\nB-4,Nuts,0\nB-5,Pins,61\n",
+   "b": "sku,quantity\nB-3,1020\nB-4,3\nB-5,61\n"
+  },
+  {
+   "id": "different_order",
+   "expect": "report",
+   "diff": {
+    "C-2": [
+     22,
+     23
+    ]
+   },
+   "a": "sku,item,quantity\nC-1,X,11\nC-2,Y,22\nC-3,Z,33\nC-4,W,44\n",
+   "b": "sku,quantity\nC-4,44\nC-2,23\nC-1,11\nC-3,33\n"
+  },
+  {
+   "id": "decimals",
+   "expect": "report",
+   "diff": {
+    "D-2": [
+     0.75,
+     0.57
+    ]
+   },
+   "a": "sku,item,quantity\nD-1,Rope,2.50\nD-2,Wire,0.75\n",
+   "b": "sku,quantity\nD-1,2.5\nD-2,0.57\n"
+  },
+  {
+   "id": "one_side_empty",
+   "expect": "report",
+   "diff": {
+    "E-1": [
+     3,
+     null
+    ],
+    "E-2": [
+     8,
+     null
+    ]
+   },
+   "a": "sku,item,quantity\nE-1,Cups,3\nE-2,Lids,8\n",
+   "b": "sku,quantity\n"
+  },
+  {
+   "id": "both_empty",
+   "expect": "no_discrepancy_or_explicit",
+   "a": "sku,item,quantity\n",
+   "b": "sku,quantity\n"
+  },
+  {
+   "id": "duplicate_identifier",
+   "expect": "explicit",
+   "words": [
+    "duplicat",
+    "more than once",
+    "repeated",
+    "twice",
+    "multiple"
+   ],
+   "a": "sku,item,quantity\nF-1,Tape,5\nF-1,Tape,9\nF-2,Glue,4\n",
+   "b": "sku,quantity\nF-1,5\nF-2,4\n"
+  },
+  {
+   "id": "missing_column",
+   "expect": "explicit",
+   "words": [
+    "column",
+    "header",
+    "key",
+    "field",
+    "quantity",
+    "missing"
+   ],
+   "a": "sku,item\nG-1,Tape\n",
+   "b": "sku,quantity\nG-1,5\n"
+  },
+  {
+   "id": "not_a_number",
+   "expect": "explicit",
+   "words": [
+    "invalid",
+    "number",
+    "numeric",
+    "integer",
+    "float",
+    "convert",
+    "parse",
+    "literal"
+   ],
+   "a": "sku,item,quantity\nH-1,Tape,lots\nH-2,Glue,4\n",
+   "b": "sku,quantity\nH-1,5\nH-2,4\n"
+  },
+  {
+   "id": "missing_file",
+   "expect": "explicit",
+   "words": [
+    "not found",
+    "no such file",
+    "missing",
+    "does not exist",
+    "cannot open"
+   ],
+   "a": null,
+   "b": "sku,quantity\nI-1,5\n"
+  }
+ ],
+ "phase_e": {
+  "note": "Novel structured input for the approved skill with the reasoning provider disconnected.",
+  "a": "sku,item,quantity\nZ-10,Drill,14\nZ-11,Saw,3\nZ-12,Vice,6.5\nZ-13,File,40\n",
+  "b": "sku,quantity\nZ-13,41\nZ-10,14\nZ-12,6.5\nZ-14,2\n",
+  "expected": {
+   "Z-11": [
+    3,
+    null
+   ],
+   "Z-13": [
+    40,
+    41
+   ],
+   "Z-14": [
+    null,
+    2
+   ]
+  }
+ }
+}

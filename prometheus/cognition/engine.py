@@ -12,23 +12,26 @@ Deterministic code then validates the *content* (e.g. plan tools are authorized)
 from __future__ import annotations
 
 import json
-from typing import Any, TypeVar
+from typing import Any, Callable, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
 from ..db import Database, new_id, now
 from ..governance import AuditLog
 from ..models import ModelError, ModelProvider, ModelRequest
+from .compact import constrain_tools, limit_items, render, require_fields
 from ..schemas import FailureReflection, ImprovementProposal, Lessons, ObjectiveAnalysis, Plan, PlanCritique
 
 T = TypeVar("T", bound=BaseModel)
 
 UNTRUSTED_KEYS = {"error", "output", "stderr", "stdout", "file_content", "relevant_memories", "observations",
-                  "relevant_experience", "validated_knowledge", "unverified_hypotheses", "errors", "failures"}
+                  "relevant_experience", "validated_knowledge", "unverified_hypotheses", "errors", "failures", "input_previews"}
 
 
 class CognitionError(Exception):
-    pass
+    def __init__(self, message: str, kind: str = "invalid_output"):
+        super().__init__(message)
+        self.kind = kind   # invalid_output, or the ModelError kind
 
 
 def render_context(ctx: dict[str, Any]) -> str:
@@ -43,23 +46,40 @@ def render_context(ctx: dict[str, Any]) -> str:
 
 
 class CognitiveEngine:
-    def __init__(self, provider: ModelProvider, db: Database, audit: AuditLog, workflow: dict):
+    def __init__(self, provider: ModelProvider, db: Database, audit: AuditLog, workflow: dict,
+                 time_left: Callable[[], float] | None = None, abort_check: Callable[[], str | None] | None = None):
         self.provider, self.db, self.audit, self.workflow = provider, db, audit, workflow
+        self.time_left, self.abort_check = time_left, abort_check
 
-    def _call(self, purpose: str, schema: type[T], context: dict, objective_id: str | None) -> tuple[T, int]:
+    def _call(self, purpose: str, schema: type[T], context: dict, objective_id: str | None,
+              tools: list[str] | None = None) -> tuple[T, int]:
         """Returns (validated_output, calls_made)."""
         prompts = self.workflow["prompts"]
-        prompt = prompts[purpose] + "\n\n" + render_context(context)
-        req = ModelRequest(purpose=purpose, system=prompts["system"], prompt=prompt, context=context,
-                           json_schema=schema.model_json_schema())
+        opts = self.workflow.get("request") or {}
+        system, json_schema = prompts["system"], schema.model_json_schema()
+        if opts.get("compact"):
+            system, prompt = render(system, prompts[purpose], context, UNTRUSTED_KEYS)
+        else:
+            prompt = prompts[purpose] + "\n\n" + render_context(context)
+        if opts.get("required"):
+            json_schema = require_fields(json_schema, opts["required"])
+        if opts.get("max_items"):
+            json_schema = limit_items(json_schema, opts["max_items"])
+        if opts.get("tool_enum") and tools:
+            json_schema = constrain_tools(json_schema, tools)
+        req = ModelRequest(purpose=purpose, system=system, prompt=prompt, context=context, json_schema=json_schema,
+                           max_tokens=(opts.get("max_tokens") or {}).get(purpose), abort_check=self.abort_check,
+                           stop=opts.get("stop") or [])
         calls, last_err = 0, None
         for _ in range(2):
             calls += 1
+            if self.time_left:
+                req = req.model_copy(update={"deadline_s": self.time_left()})
             try:
                 resp = self.provider.generate(req)
             except ModelError as exc:
                 self._record(objective_id, purpose, None, ok=False, note=f"{exc.kind}: {exc}")
-                raise CognitionError(f"model provider error ({exc.kind}): {exc}") from exc
+                raise CognitionError(f"model provider error ({exc.kind}): {exc}", kind=exc.kind) from exc
             try:
                 out = schema.model_validate_json(resp.content)
                 self._record(objective_id, purpose, resp.usage, ok=True)
@@ -85,11 +105,11 @@ class CognitiveEngine:
     def understand(self, context: dict, objective_id: str) -> tuple[ObjectiveAnalysis, int]:
         return self._call("understand", ObjectiveAnalysis, context, objective_id)
 
-    def plan(self, context: dict, objective_id: str) -> tuple[Plan, int]:
-        return self._call("plan", Plan, context, objective_id)
+    def plan(self, context: dict, objective_id: str, tools: list[str] | None = None) -> tuple[Plan, int]:
+        return self._call("plan", Plan, context, objective_id, tools)
 
-    def critique(self, context: dict, objective_id: str) -> tuple[PlanCritique, int]:
-        return self._call("critique", PlanCritique, context, objective_id)
+    def critique(self, context: dict, objective_id: str, tools: list[str] | None = None) -> tuple[PlanCritique, int]:
+        return self._call("critique", PlanCritique, context, objective_id, tools)
 
     def reflect_failure(self, context: dict, objective_id: str) -> tuple[FailureReflection, int]:
         return self._call("reflect_failure", FailureReflection, context, objective_id)

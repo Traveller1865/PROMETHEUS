@@ -98,6 +98,18 @@ class DurableFact(BaseModel):
     verbatim_quote: str = Field(description="The exact words from the objective text that state it")
 
 
+class KnowledgeConflict(BaseModel):
+    memory_id: str = Field(description="id of the retrieved memory (operator_preferences, relevant_experience, "
+                           "validated_knowledge or unverified_hypotheses) that the new information conflicts with")
+    new_information: str = Field(description="What the objective now says or shows")
+    verbatim_quote: str = Field(default="", description="The operator's exact words stating the new information, "
+                                "if the operator stated it")
+    assessment: Literal["supersede", "contested", "keep_existing"] = Field(
+        description="supersede: the new information replaces the old and is at least as reliable; contested: "
+                    "cannot yet tell which is right; keep_existing: the new information is weaker")
+    reasoning: str = Field(description="Why, judged on source and evidence (newer is not automatically better)")
+
+
 class ObjectiveAnalysis(BaseModel):
     intent: str = Field(description="Short snake_case label for the kind of objective")
     summary: str
@@ -109,6 +121,8 @@ class ObjectiveAnalysis(BaseModel):
     capability_gaps: list[str] = Field(default=[], description="Needed capabilities that are unavailable or not permitted")
     durable_facts: list[DurableFact] = Field(default=[], description="Facts/preferences the operator states that "
                                              "should be remembered for FUTURE objectives (not task details)")
+    knowledge_conflicts: list[KnowledgeConflict] = Field(default=[], description="Retrieved memories that the "
+                                                         "objective contradicts or corrects, with your assessment")
     feasible: bool = True
     reason_if_infeasible: str | None = None
     proposed_path_forward: str | None = Field(default=None, description="If infeasible: what the human could do or "

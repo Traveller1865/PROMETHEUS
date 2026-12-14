@@ -22,8 +22,10 @@ ROLES = ("understand", "plan", "critique", "reflect_failure", "lessons", "propos
 
 
 def provider_from_spec(spec: dict[str, Any], defaults: dict[str, Any] | None = None) -> ModelProvider:
+    from .llamacpp import LlamaCppProvider
     from .mock import MockProvider
     from .ollama import OllamaProvider
+    from .supervised import SupervisedProvider
     spec = {**(defaults or {}), **spec}
     kind = spec.get("provider", "mock")
     if kind == "mock":
@@ -34,6 +36,16 @@ def provider_from_spec(spec: dict[str, Any], defaults: dict[str, Any] | None = N
         opts = {k: spec[k] for k in ("num_ctx", "num_predict", "seed", "keep_alive", "think", "timeout")
                 if k in spec}
         return OllamaProvider(spec["model"], spec.get("base_url", "http://127.0.0.1:11434"), **opts)
+    if kind == "llamacpp":
+        if not spec.get("model"):
+            raise ValueError("llamacpp provider requires a model label (e.g. P-000)")
+        opts = {k: spec[k] for k in ("base_url", "timeout", "max_tokens", "seed", "think", "transcript_dir",
+                                  "api_key_file", "resource_limits", "check_context")
+                if k in spec}
+        return LlamaCppProvider(spec["model"], **opts)
+    if kind == "supervised":
+        opts = {k: spec[k] for k in ("bridge_dir", "timeout", "isolation") if k in spec}
+        return SupervisedProvider(spec.get("model", "unassigned-responder"), **opts)
     raise ValueError(f"unknown model provider '{kind}'")
 
 

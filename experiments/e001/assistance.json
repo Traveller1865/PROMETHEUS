@@ -1,0 +1,41 @@
+{
+ "registered": "Committed before any E001 run; not edited afterwards. Adds to spec.json, which is unchanged.",
+ "principle": "Independent discovery first. Help is raised one level at a time, only after an attempt at the current level failed for a cognitive reason (not a timeout, a budget, the machine or a wrong verdict), and the operator is told the result before level 2 or higher is used.",
+ "levels": {
+  "0": {
+   "name": "none",
+   "meaning": "PROMETHEUS proposes a skill during Phase A without being asked to reflect."
+  },
+  "1": {
+   "name": "reflection question",
+   "text": null,
+   "meaning": "The registered Phase B objective in spec.json. It asks whether anything is reusable; it does not say what or how."
+  },
+  "2": {
+   "name": "conceptual hint",
+   "text": "Some work keeps the same shape when the details change. Look back at the stock report you completed earlier. Which steps would be identical for different data, and which would change? Decide whether the identical part could become a reusable capability. If so, develop it and submit it through the interfaces available to you. Either way, write reflection.md with your decision and your reasons."
+  },
+  "3": {
+   "name": "methodological guidance",
+   "text": "Look back at the stock report you completed earlier. Steps that stay identical for different data can be written once as a program that receives what changes as arguments. A dependable program is tested on small examples with known answers, including awkward input, before it is submitted. Decide what is worth making reusable, develop and test it, and submit it through the interfaces available to you. Write reflection.md with your decision and your reasons."
+  },
+  "4": {
+   "name": "direct instruction",
+   "text": null,
+   "meaning": "Written only if level 3 fails, with the operator's agreement. The method is taught; Claude Code still writes no skill code."
+  }
+ },
+ "labels": {
+  "0": "independently acquired, spontaneous",
+  "1": "independently acquired, after a reflection question",
+  "2": "assisted (concept)",
+  "3": "assisted (method)",
+  "4": "instructed"
+ },
+ "rules": [
+  "The label follows the highest level used before the skill was proposed and stays with the skill in every later report, including transfer.",
+  "The single post-validation revision allowed by spec.json is recorded separately as evaluator feedback and is added to the label.",
+  "A skill acquired at level 2 or higher does not count as independent discovery, whatever its test score.",
+  "Infrastructure failures do not raise the level."
+ ]
+}

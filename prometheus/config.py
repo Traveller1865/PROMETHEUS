@@ -42,7 +42,10 @@ class Settings:
         if self.governance_path is None:
             self.governance_path = self.project_root / "config" / "governance.toml"
         if self.workflow_path is None:
-            self.workflow_path = self.project_root / "prometheus" / "workflows" / "default.json"
+            # PROMETHEUS_WORKFLOW names a file in prometheus/workflows (e.g. "local") or gives a path.
+            name = os.environ.get("PROMETHEUS_WORKFLOW", "default")
+            self.workflow_path = Path(name) if name.endswith(".json") else \
+                self.project_root / "prometheus" / "workflows" / f"{name}.json"
 
     @property
     def db_path(self) -> Path:

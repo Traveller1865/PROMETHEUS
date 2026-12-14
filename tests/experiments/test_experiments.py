@@ -10,6 +10,8 @@ import subprocess
 import sys
 import textwrap
 
+import pytest
+
 from prometheus.config import PROJECT_ROOT, Settings
 from prometheus.evolution import EvolutionEngine
 from prometheus.models import MockProvider
@@ -116,7 +118,20 @@ def test_exp004a_malformed_input_recovery(orch, rt, approve_skills):
     assert any("--skip-invalid" in m["content"] for m in rt.memory.list("semantic", objective_id=oid))  # recorded
 
 
+def test_exp004b_without_a_sandbox_escalates_closed(orch, rt):
+    """Same objective with no sandbox: PROMETHEUS refuses to plan code execution and escalates (fail closed)."""
+    rt.sandbox = None
+    rt._sandbox_check = None
+    obj = orch.run(orch.submit(ObjectiveCreate(description="Analyze inputs/missing.csv and report summary statistics.")))
+    assert obj["status"] == "needs_human" and "not authorized" in obj["status_reason"]
+    assert rt.db.one("SELECT COUNT(*) n FROM tool_executions WHERE tool='python_exec'")["n"] == 0
+
+
 def test_exp004b_unrecoverable_failure_escalates(orch, rt):
+    """The missing input is only discovered by running the analysis script, so this needs a working sandbox."""
+    check = rt.sandbox_check()
+    if not check["operational"]:
+        pytest.skip(f"needs operational code execution: {check['detail'][:120]}")
     oid = orch.submit(ObjectiveCreate(description="Analyze inputs/missing.csv and report summary statistics."))
     obj = orch.run(oid)
     assert obj["status"] == "needs_human" and "input" in obj["status_reason"].lower()

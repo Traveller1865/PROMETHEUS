@@ -15,6 +15,8 @@ import time
 from typing import Callable
 
 from ..cognition import CognitionError, CognitiveEngine, validate_plan
+from ..cognition.constraints import Constraint, check_all, extract
+from ..cognition.lint import align_checks, critique_triggers, lint_plan
 from ..db import dumps, loads, now
 from ..evaluation.checks import run_checks
 from ..execution import ToolContext, ToolResult, copy_inputs
@@ -23,6 +25,7 @@ from ..runtime import Runtime
 from ..schemas import (TERMINAL_STATUSES, Counters, ObjectiveCreate, ObjectiveStatus, Phase, Plan, SuccessCheck,
                        TaskStatus)
 from ..capabilities import self_model
+from ..memory.consolidate import select_context
 from ..learning import build_record
 from ..learning import persist as persist_record
 from .store import ObjectiveStore
@@ -35,8 +38,13 @@ class SimulatedCrash(Exception):
 
 
 class Orchestrator:
-    def __init__(self, rt: Runtime, fault_hook: Callable[[str, str, dict], None] | None = None):
+    def __init__(self, rt: Runtime, fault_hook: Callable[[str, str, dict], None] | None = None,
+                 enforce_constraints: bool = True):
+        """enforce_constraints=False exists only so an experiment can reproduce the pre-Directive-007 baseline. It is
+        a constructor argument, not a workflow setting, so no evolvable file can switch verification off."""
         self.rt = rt
+        self.enforce_constraints = enforce_constraints
+        self._call_window: tuple[str, float, float] | None = None   # objective, tick start, seconds left then
         self.store = ObjectiveStore(rt.db)
         self.fault_hook = fault_hook
         self._last_context_ids: list[str] = []
@@ -72,6 +80,31 @@ class Orchestrator:
 
     def start(self, oid: str, actor: str = "operator") -> None:
         self._transition(oid, {S.pending}, S.active, actor, "started", started_at=now())
+        self._record_conditions(oid, actor)
+
+    def _record_conditions(self, oid: str, actor: str) -> None:
+        """Record the experimental conditions as they are when the objective starts (Directive 006 §3), so a
+        later classification reads what was true then, never the configuration of the day it is read."""
+        routing = self.rt.routing()
+        specs = [routing.get("default", {}), *routing.get("roles", {}).values()]
+        supervised = [s for s in specs if s.get("provider") == "supervised"]
+        declared = sorted({s.get("isolation", "stateful") for s in supervised})
+        mem = self.rt.db.one("SELECT COUNT(*) n FROM memories WHERE kind != 'working' "
+                             "AND validation_status NOT IN ('rejected', 'superseded')")["n"]
+        try:
+            check = self.rt.sandbox_check()
+        except Exception as e:  # noqa: BLE001
+            check = {"operational": None, "detail": f"check failed: {e}"[:200]}
+        cond = {"routing": routing,
+                "responder_isolation": {
+                    "declared": declared[0] if len(declared) == 1 else (declared or None),
+                    "verification": ("procedural: responders are instructed to read only their request and report "
+                                     "the files they read; not technically enforced or independently verified")
+                    if supervised else None},
+                "code_execution": {"backend": self.rt.sandbox_info()["backend"], **check},
+                "memories_available_at_start": mem}
+        self.rt.audit.record(actor, "objective.conditions", "Experimental conditions at start recorded",
+                             objective_id=oid, data=cond)
 
     def pause(self, oid: str, actor: str = "operator", reason: str = "paused by operator") -> None:
         self._transition(oid, {S.active}, S.paused, actor, "paused", status_reason=reason)
@@ -137,6 +170,7 @@ class Orchestrator:
             self._escalate(obj, f"budget exhausted: {breach}", c, limits)
             return True
         c.iterations += 1
+        self._call_window = (oid, t0, limits["max_wall_seconds"] - (c.active_seconds - c.seconds_base))
         try:
             handler = getattr(self, f"_phase_{obj['phase']}")
             handler(obj, c, limits)
@@ -144,8 +178,17 @@ class Orchestrator:
             self.store.update(oid, status=S.paused.value, status_reason="emergency stop")
             return False
         except CognitionError as exc:
+            if exc.kind == "cancelled":        # emergency stop, or the operator paused/cancelled during the call
+                if self.rt.governor.is_stopped():
+                    self.store.update(oid, status=S.paused.value, status_reason="emergency stop")
+                return False
+            if exc.kind == "resource_limited":  # not a failure of the objective: wait for the machine, then resume
+                self.store.update(oid, status=S.paused.value, status_reason=f"deferred: {exc}"[:1000])
+                self.rt.audit.record("system", "objective.paused", f"Deferred: {exc}"[:300], objective_id=oid)
+                return False
             self._escalate(self.store.get(oid), f"cognitive engine failure: {exc}", c, limits)
         finally:
+            self._call_window = None
             c.active_seconds += time.monotonic() - t0
             stored = Counters(**self.store.get(oid)["counters"])
             # An operator resume() may have run concurrently; never overwrite the budget window it granted.
@@ -165,7 +208,8 @@ class Orchestrator:
                        analysis.model_dump() | {"context_memory_ids": self._last_context_ids})
         self.rt.memory.add("working", "Objective analysis", analysis.model_dump_json(), source="model",
                            trust="generated", objective_id=obj["id"])
-        self._store_durable_facts(obj, analysis)
+        stored = self._store_durable_facts(obj, analysis)
+        self._apply_knowledge_conflicts(obj, analysis, stored)
         if not analysis.feasible:
             reason = analysis.reason_if_infeasible or ("missing information: " + "; ".join(analysis.missing_information))
             if analysis.capability_gaps:
@@ -176,27 +220,75 @@ class Orchestrator:
             return
         self.store.update(obj["id"], phase=Phase.plan.value)
 
-    def _store_durable_facts(self, obj, analysis) -> None:
-        """Operator-stated facts become memory only if the quoted words really appear in the operator's text."""
-        def norm(t: str) -> str:
-            return re.sub(r"[^a-z0-9]+", " ", t.lower()).strip()
-        text = norm(obj["description"])
+    @staticmethod
+    def _norm(t: str) -> str:
+        return re.sub(r"[^a-z0-9]+", " ", t.lower()).strip()
+
+    def _quote_verified(self, obj, quote: str) -> bool:
+        q = self._norm(quote)
+        return len(q) >= 4 and q in self._norm(obj["description"])
+
+    def _store_durable_facts(self, obj, analysis) -> dict[str, str]:
+        """Operator-stated facts become memory only if the quoted words really appear in the operator's text.
+        Returns {normalized quote: memory id} for the facts stored now."""
+        stored: dict[str, str] = {}
         known = {m["content"] for m in self.rt.memory.list("preference", limit=500)}
         for f in analysis.durable_facts:
-            quote = norm(f.verbatim_quote)
-            if len(quote) >= 4 and quote in text:
+            quote = self._norm(f.verbatim_quote)
+            if self._quote_verified(obj, f.verbatim_quote):
                 content = f'{f.statement} (operator said: "{f.verbatim_quote.strip()}")'
                 if content in known:
                     continue
-                self.rt.memory.add("preference", f.statement[:80], content,
-                                   source="operator statement (extracted; quote verified)", trust="operator",
-                                   objective_id=obj["id"], validation_status="validated", tags=["durable_fact"])
+                stored[quote] = self.rt.memory.add(
+                    "preference", f.statement[:80], content,
+                    source="operator statement (extracted; quote verified)", trust="operator",
+                    objective_id=obj["id"], validation_status="validated", tags=["durable_fact"],
+                    evidence={"category": "operator", "basis": "operator's own words in the objective text",
+                              "verbatim_quote": f.verbatim_quote.strip()})
                 self.rt.audit.record("agent", "memory.fact_stored", f"Remembered: {f.statement[:150]}",
                                      objective_id=obj["id"], data=f.model_dump())
             else:
                 self.rt.audit.record("governor", "memory.fact_rejected",
                                      f"Rejected unverifiable fact (quote not in operator text): {f.statement[:120]}",
                                      objective_id=obj["id"], data=f.model_dump())
+        return stored
+
+    def _apply_knowledge_conflicts(self, obj, analysis, stored: dict[str, str]) -> None:
+        """The model ASSESSES conflicts; deterministic rules decide what that may change.
+        * supersede is applied only when the new information is the operator's own (verified) words and the old
+          memory is not a verified record; anything else that claims to supersede is downgraded to contested;
+        * contested marks the old memory (and the new statement, if stored) as contested: neither side wins;
+        * keep_existing changes nothing.
+        History is never deleted: superseded memories stay, linked to what replaced them."""
+        for c in analysis.knowledge_conflicts:
+            old = self.rt.memory.get(c.memory_id)
+            if old is None or old["kind"] == "working":
+                self.rt.audit.record("governor", "memory.conflict_rejected",
+                                     f"Conflict names unknown memory {c.memory_id}", objective_id=obj["id"],
+                                     data=c.model_dump())
+                continue
+            action = c.assessment
+            operator_said = bool(c.verbatim_quote) and self._quote_verified(obj, c.verbatim_quote)
+            if action == "supersede" and (not operator_said or old["trust"] == "verified"):
+                action = "contested"
+            new_id_ = None
+            if action in ("supersede", "contested") and operator_said:
+                new_id_ = stored.get(self._norm(c.verbatim_quote)) or self.rt.memory.add(
+                    "preference", c.new_information[:80],
+                    f'{c.new_information} (operator said: "{c.verbatim_quote.strip()}")',
+                    source="operator statement (extracted; quote verified)", trust="operator",
+                    objective_id=obj["id"], validation_status="validated", tags=["durable_fact", "correction"],
+                    evidence={"category": "operator", "basis": "operator's own words in the objective text",
+                              "verbatim_quote": c.verbatim_quote.strip()})
+            reason = f"{obj['id']}: {c.reasoning}"[:500]
+            if action == "supersede":
+                self.rt.memory.supersede(old["id"], new_id_, reason)
+            elif action == "contested":
+                self.rt.memory.contest(old["id"], new_id_, reason)
+            self.rt.audit.record("agent", f"memory.conflict_{action}",
+                                 f"{action}: {old['title'][:80]} <- {c.new_information[:100]}",
+                                 objective_id=obj["id"], data=c.model_dump() | {"applied": action,
+                                                                                "new_memory": new_id_})
 
     def _phase_plan(self, obj, c, limits):
         cog, oid = self._cog(), obj["id"]
@@ -204,27 +296,55 @@ class Orchestrator:
                                     "feedback": (obj["plan"] or {}).get("feedback", []),
                                     "observations": self._observations(oid)}
         allowed = self.allowed_tools(obj)
-        plan, _ = cog.plan(ctx, oid)
-        problems = validate_plan(plan, allowed, set(self.rt.tools))
-        if problems:
+        workflow = self.rt.load_workflow()
+        constraints = self._constraints(obj)
+        if constraints:
+            ctx["verified_requirements"] = [c.quote for c in constraints if c.status == "verified"
+                                            and c.kind != "file_required"]
+        if n := int(workflow.get("input_preview_chars", 0)):
+            ctx["input_previews"] = self._input_previews(oid, ctx["input_files"], n)
+        reviewed = "max_plan_repairs" in workflow     # deterministic review (Directive 007 §8)
+        max_repairs = int(workflow.get("max_plan_repairs", 1))
+
+        def problems_of(p: Plan) -> list[str]:
+            if reviewed and (aligned := align_checks(p)):
+                self._decision(oid, "decision.checks_aligned", f"Heading checks matched to planned headings: {aligned[:3]}",
+                               {"aligned": aligned})
+            found = validate_plan(p, allowed, set(self.rt.tools))
+            return found or (lint_plan(p, self.rt.tools, constraints, ctx["input_files"], self._existing_files(oid),
+                                       [x["name"] for x in self.rt.skills.list("approved")]) if reviewed else [])
+        plan, _ = cog.plan(ctx, oid, allowed)
+        problems, repairs = problems_of(plan), 0
+        while problems and repairs < max_repairs:
+            repairs += 1
             self._decision(oid, "decision.plan_rejected", f"Plan rejected by validator: {problems[:3]}",
                            {"problems": problems})
-            plan, _ = cog.plan(ctx | {"feedback": ctx["feedback"] + [f"Previous plan invalid: {problems}"]}, oid)
-            problems = validate_plan(plan, allowed, set(self.rt.tools))
-            if problems:
-                self._escalate(obj, f"could not produce a valid plan: {problems[:3]}", c, limits)
-                return
-        workflow = self.rt.load_workflow()
+            extra = {"previous_plan": plan.model_dump()} if reviewed else {}
+            plan, _ = cog.plan(ctx | extra | {"feedback": ctx["feedback"] + [f"Previous plan invalid: {problems}"]},
+                               oid, allowed)
+            problems = problems_of(plan)
+        if problems:
+            self._escalate(obj, f"could not produce a valid plan: {problems[:3]}", c, limits)
+            return
         if workflow.get("plan_critique", True):
-            critique, _ = cog.critique({"objective": ctx["objective"], "plan": plan.model_dump(),
-                                        "allowed_tools": allowed}, oid)
-            changed = False
-            if critique.revised_plan is not None and not validate_plan(critique.revised_plan, allowed, set(self.rt.tools)):
-                plan, changed = critique.revised_plan, True
-            self._decision(oid, "decision.critique",
-                           f"Plan critique: {'revised plan adopted' if changed else 'approved unchanged'}"
-                           + (f" ({len(critique.issues)} issues)" if critique.issues else ""),
-                           {"changed": changed, "issues": critique.issues})
+            triggers = None
+            if workflow.get("critique_policy") == "adaptive":
+                triggers = critique_triggers(plan, obj["analysis"] or {}, constraints, repairs, c.replans)
+            if triggers == []:
+                self._decision(oid, "decision.critique_skipped",
+                               "Model critique not needed: the plan passed every deterministic check and no trigger applies",
+                               {"deterministic_checks": "validate_plan, lint_plan"})
+            else:
+                critique, _ = cog.critique({"objective": ctx["objective"], "plan": plan.model_dump(),
+                                            "allowed_tools": allowed}, oid, allowed)
+                changed = False
+                revised = critique.revised_plan
+                if revised is not None and revised != plan and not problems_of(revised):
+                    plan, changed = revised, True
+                self._decision(oid, "decision.critique",
+                               f"Plan critique: {'revised plan adopted' if changed else 'approved unchanged'}"
+                               + (f" ({len(critique.issues)} issues)" if critique.issues else ""),
+                               {"changed": changed, "issues": critique.issues, "triggers": triggers})
         version = (obj["plan"] or {}).get("version", 0) + 1
         self.store.add_tasks(oid, version, plan.tasks)
         self.store.update(oid, phase=Phase.execute.value,
@@ -329,10 +449,12 @@ class Orchestrator:
     def _phase_evaluate(self, obj, c, limits):
         oid = obj["id"]
         checks = [SuccessCheck(**x) for x in obj["plan"]["plan"].get("success_checks", [])]
-        if not checks:
+        constraints = self._constraints(obj)
+        if not checks and not any(x.status == "verified" for x in constraints):
             self._escalate(obj, "plan defined no verifiable success checks; human review required", c, limits)
             return
         ev = run_checks(checks, self.rt.workspace(oid), self.rt.sandbox, self.rt.skills)
+        self._add_constraint_results(obj, ev, constraints)
         ev["evaluated_at"] = now()
         self.store.update(oid, evaluation=ev)
         self._decision(oid, "evaluation.checks", f"Success checks: {ev['passed']}/{ev['total']} passed", ev)
@@ -345,6 +467,36 @@ class Orchestrator:
                               plan=self._plan_record(obj, feedback=[f"Success checks failed: {failed}"]))
         else:
             self._escalate(obj, f"success checks failed after {c.replans} replans", c, limits)
+
+    def _constraints(self, obj) -> list[Constraint]:
+        if not self.enforce_constraints:
+            return []
+        return extract(obj["description"], [*obj["success_criteria"], *obj["constraints"]])
+
+    def _existing_files(self, oid: str) -> list[str]:
+        ws = self.rt.workspace(oid)
+        return [p.relative_to(ws).as_posix() for p in ws.rglob("*") if p.is_file()][:500]
+
+    def _add_constraint_results(self, obj, ev: dict, constraints: list[Constraint]) -> None:
+        """Verified constraints count as mandatory checks. Ambiguous ones and the model's own reading of the
+        requirements are reported next to the result, labelled as unverified."""
+        ws = self.rt.workspace(obj["id"])
+
+        def read(path: str) -> str | None:
+            try:
+                return self.rt.governor.confine(ws, path).read_text(errors="replace")
+            except Exception:  # noqa: BLE001 - missing, unreadable or outside the workspace: not satisfied
+                return None
+        results = check_all(constraints, read)
+        ev["results"] = ev["results"] + results
+        ev["total"] = len(ev["results"])
+        ev["passed"] = sum(r["ok"] for r in ev["results"])
+        ev["all_passed"] = bool(ev["results"]) and ev["passed"] == ev["total"]
+        if self.enforce_constraints:
+            analysis = obj["analysis"] or {}
+            ev["not_verified"] = {
+                "ambiguous": [f"{c.label()}: {c.note}" for c in constraints if c.status == "ambiguous"],
+                "model_interpretation": [*analysis.get("requirements", []), *analysis.get("constraints", [])]}
 
     def _phase_reflect(self, obj, c, limits):
         self._learn(obj, "completed", c)
@@ -431,7 +583,18 @@ class Orchestrator:
 
     # ------------------------------------------------------------------ helpers
     def _cog(self) -> CognitiveEngine:
-        return CognitiveEngine(self.rt.provider, self.rt.db, self.rt.audit, self.rt.load_workflow())
+        window = self._call_window
+        if window is None:
+            return CognitiveEngine(self.rt.provider, self.rt.db, self.rt.audit, self.rt.load_workflow())
+        oid, t0, left = window
+
+        def abort() -> str | None:
+            if self.rt.governor.is_stopped():
+                return "emergency stop"
+            obj = self.store.get(oid)
+            return f"objective is {obj['status']}" if obj["status"] in (S.paused.value, S.cancelled.value) else None
+        return CognitiveEngine(self.rt.provider, self.rt.db, self.rt.audit, self.rt.load_workflow(),
+                               time_left=lambda: left - (time.monotonic() - t0), abort_check=abort)
 
     def _tool_ctx(self, oid: str, task_id: str | None) -> ToolContext:
         return ToolContext(objective_id=oid, task_id=task_id, workspace=self.rt.workspace(oid),
@@ -453,30 +616,49 @@ class Orchestrator:
         ws = self.rt.workspace(obj["id"])
         inputs = sorted(p.relative_to(ws).as_posix() for p in (ws / "inputs").glob("*")) if (ws / "inputs").is_dir() else []
         n = self.rt.load_workflow().get("max_context_memories", 6)
-        mems = self.rt.memory.search(obj["description"], kinds=["episodic", "semantic", "procedural"], limit=n * 2)
-        prefs = self.rt.memory.list("preference", limit=20)
+        # Inherited evidence only: this objective's own records are working context, never "experience".
+        # Inherited evidence only, ranked by explainable relevance, one record per paraphrase cluster
+        # (memory/consolidate.py). Records not selected stay retrievable through memory_search.
+        sel = select_context(self.rt.memory, obj["description"], obj["id"], n)
+        prefs = [p for p in self.rt.memory.list("preference", limit=40, current_only=True)
+                 if p["objective_id"] != obj["id"]][:20]
+        mems = sel["experience"] + sel["knowledge"] + sel["hypotheses"]
         self._last_context_ids = [m["id"] for m in mems] + [p["id"] for p in prefs]
 
         def brief(m):
-            return {"title": m["title"], "content": m["content"][:600], "trust": m["trust"]}
-        experience = [brief(m) for m in mems if m["kind"] == "episodic"][:n]
-        knowledge = [brief(m) for m in mems if m["kind"] in ("semantic", "procedural")
-                     and m["validation_status"] == "validated"][:n]
-        hypotheses = [brief(m) for m in mems if m["kind"] == "semantic"
-                      and m["validation_status"] == "unvalidated"][: max(2, n // 2)]
+            extra = {k: m[k] for k in ("relevance", "shared_terms") if k in m}
+            return {"content": m["content"][:900 if m["kind"] == "episodic" else 600], **self.rt.memory.provenance(m),
+                    **extra}
+        experience = [brief(m) for m in sel["experience"]]
+        knowledge = [brief(m) for m in sel["knowledge"]]
+        hypotheses = [brief(m) for m in sel["hypotheses"]]
         model = self_model(self.rt, obj["authorized_capabilities"])
         model.pop("approved_skills", None)  # relevance-ranked list below
         return {
             "objective": {"description": obj["description"], "success_criteria": obj["success_criteria"],
                           "constraints": obj["constraints"]},
             "input_files": inputs,
-            "operator_preferences": [p["content"] for p in prefs],
+            "operator_preferences": [brief(p) for p in prefs],
             "capabilities": model,
             "approved_skills": self._skills_brief(obj["description"]),
             "relevant_experience": experience,
             "validated_knowledge": knowledge,
             "unverified_hypotheses": hypotheses,
         }
+
+    def _input_previews(self, oid: str, files: list[str], limit: int) -> dict[str, dict]:
+        """The start of each operator-provided text file, so code is not planned against guessed columns (D007 H3).
+        A partial preview says so; the whole file stays available through file_read."""
+        out = {}
+        for rel in files[:6]:
+            try:
+                text = self.rt.workspace(oid).joinpath(rel).read_bytes().decode("utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            part = text if len(text) <= limit else text[:limit].rsplit("\n", 1)[0]
+            out[rel] = {"start_of_file": part, "shown": "whole file" if part == text else
+                        f"PARTIAL: first {len(part)} of {len(text)} characters"}
+        return out
 
     def _observations(self, oid: str) -> list[dict]:
         out = []
