@@ -18,14 +18,19 @@ sys.path[:0] = [str(ROOT), str(Path(__file__).parent)]
 import grade  # noqa: E402
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--phase", choices=["A", "B", "D"], required=True)
+ap.add_argument("--phase", choices=["A", "A2", "B", "D"], required=True)
 ap.add_argument("--home", required=True)
 ap.add_argument("--attempt", default="1")
 ap.add_argument("--revision", help="file with the Phase C findings (names and behaviour only) for the one allowed revision")
 ap.add_argument("--assistance", type=int, choices=[1, 2, 3], default=1, help="Phase B only; see assistance.json")
 a = ap.parse_args()
-p = json.loads((Path(__file__).parent / "spec.json").read_text())["phases"][a.phase]
+phases = json.loads((Path(__file__).parent / "spec.json").read_text())["phases"]
 home = Path(a.home).resolve()
+if a.phase == "A2":                       # see addendum.json
+    first = json.loads((ROOT / f"var/e001/results/A-{home.name}-1.json").read_text())["files"]["stock_report.md"]
+    phases["A2"] = phases["A"] | {"objective": json.loads((Path(__file__).parent / "addendum.json").read_text())["A2"]["objective"],
+                                  "inputs": phases["A"]["inputs"] | {"stock_report.md": first}}
+p = phases[a.phase]
 os.environ["PROMETHEUS_WORKFLOW"] = "local"
 os.environ["PROMETHEUS_MODEL_ROUTING"] = json.dumps({"default": {
     "provider": "llamacpp", "model": "P-000", "timeout": 900, "check_context": True, "max_tokens": 3072,
@@ -52,7 +57,7 @@ ws = rt.workspace(oid)
 calls = rt.db.all("SELECT purpose, provider, prompt_tokens, completion_tokens, latency_ms, ok FROM model_calls "
                   "WHERE objective_id=? ORDER BY created_at", (oid,))
 execs = rt.db.all("SELECT tool, ok, error FROM tool_executions WHERE objective_id=? ORDER BY started_at", (oid,))
-level = {"A": 0, "B": a.assistance}.get(a.phase)
+level = {"A": 0, "A2": 1, "B": a.assistance}.get(a.phase)
 out = {"phase": a.phase, "attempt": a.attempt, "assistance_level": level, "assistance_label": levels["labels"].get(str(level)),
        "evaluator_feedback_given": bool(a.revision), "objective_text": text, "home": home.name, "objective_id": oid, "status": obj["status"],
        "status_reason": obj["status_reason"], "wall_s": round(time.monotonic() - t0, 1),

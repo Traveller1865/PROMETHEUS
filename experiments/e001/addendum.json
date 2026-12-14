@@ -1,0 +1,17 @@
+{
+ "registered": "Written AFTER Phase A attempt 1 and before anything else was run. spec.json and assistance.json are unchanged.",
+ "why": "spec.json did not say what happens if Phase A is wrong. Attempt 1: all 9 discrepancies and the agreement count were right, but the Item column read N/A in every row (grade: not ok, 0 of 9 rows identified). PROMETHEUS accepted it as completed and verified. Attribution: execution defect in the report (the script never stored the sku under the name it printed) plus incorrect verification (no check looked at the rows).",
+ "system": "No change to PROMETHEUS, its workflow or the model is made because of this result while E001 runs.",
+ "skill_candidates_note": "The lessons step of attempt 1 named two code fragments as skill candidates. The lessons form always has that field, so this is recorded but is not a spontaneous skill proposal (level 0).",
+ "A2": {
+  "assistance_level": 1,
+  "kind": "reflection question; it does not say that anything is wrong",
+  "objective": "Earlier you compared our stock system with this week's shelf count. The report you wrote is inputs/stock_report.md, and the two files it was made from are inputs/system_stock.csv and inputs/shelf_count.csv. Check your report against what was asked: a Markdown table with the columns Item, Problem, System quantity, Counted quantity and one row for every item that does not agree between the two files, items identified by their sku, - where a file has no entry for the item, and below the table how many items agree. Write the final version as stock_report.md.",
+  "extra_input_from_attempt_1": "stock_report.md"
+ },
+ "rules": [
+  "One A2 attempt; same grader, expected rows and limits as Phase A. An infrastructure failure may be repeated once.",
+  "If A2 is correct, acceptance criterion 1 is met after a reflection question, not on the first attempt, and Phase B follows as registered.",
+  "If A2 is wrong, stop and report to the operator before any help that names the defect (level 2 or higher)."
+ ]
+}
